@@ -79,5 +79,20 @@ sed -i 's/^- \[2\] （案）大人人数は9人まで/- [2] 大人人数は9人�
 grep -q '大人人数は9人まで（S-22-001/D-03002/2' "$req" && ! grep -q '未決（案）' "$req" && ok || ng "（案）を外すと決定として運ぶ"
 rm -rf "$w"
 
+# ひな形のまま（行も「該当なし」もない）の書類は転記しない。機能は、書類がすべてひな形のままのときだけ
+w=$(mktemp -d); mkdir -p "$w/docs/design"
+python3 "$SNAP" "$w/docs/design/ID設計.md" "S-22-001|予約登録|" "S-26-001|予約登録|S-22-001"
+printf '# S-22-001 処理設計書：予約登録\n\n## D-03002 相関チェック\n\n' > "$w/docs/design/S-22-001_予約登録.md"
+printf '# S-26-001 テスト仕様書：予約登録\n\n## D-15001 テスト観点・ケース\n\n' > "$w/docs/design/S-26-001_予約登録.md"
+run
+[ ! -e "$w/docs/requirements/S-22-001_予約登録.md" ] && ok || ng "ひな形のままの機能は転記しない（未決だらけの要件を作らない）"
+s=$(TAZUNA_ROOT="$w" python3 -c "import sys; sys.path.insert(0,'$ROOT/scripts/design'); import transcribe; print(transcribe.status('$w/docs/design','$w').get('S-22-001'))")
+[ "$s" = "—" ] && ok || ng "ひな形のままの書類は「—」（転記するものがない）（$s）"
+printf -- '- [1] 同じ受付トークンで2回確定しても、予約は1件だけ登録される\n' >> "$w/docs/design/S-26-001_予約登録.md"
+run
+req="$w/docs/requirements/S-22-001_予約登録.md"
+grep -q '^### 未決（S-22-001 処理設計書）' "$req" && ok || ng "同じ機能の書類を1枚でも書き始めたら、ひな形のままの書類も未決として載せる"
+rm -rf "$w"
+
 echo "design-transcribe: ${pass} 件成功 / ${fail} 件失敗"
 [ "$fail" -eq 0 ]

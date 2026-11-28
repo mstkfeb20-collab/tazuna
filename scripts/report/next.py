@@ -260,9 +260,13 @@ def local_state(busy=None, busy_prs=None):
     states = report.doc_states(ROOT)
     nofile = [i for i, r in cat.instances.items() if r["作成"] == "書く" and i not in files]
     if nofile:
-        todos.append(Todo(53, "社員", f"設計書のひな形を作る（{len(nofile)} 件）",
-                          "書くと決めた書類のファイルがまだありません: " + "、".join(nofile[:6]) + ("…" if len(nofile) > 6 else ""),
-                          "python3 scripts/design/id_design.py scaffold"))
+        first = not any(i in files for i in cat.instances)
+        todos.append(Todo(53, "社員", f"設計の相棒に、設計書のドラフトを頼む（ファイルのない書類 {len(nofile)} 件）",
+                          "書くと決めた書類のファイルがまだありません: " + "、".join(nofile[:6]) + ("…" if len(nofile) > 6 else "")
+                          + "。ひな形（scaffold）は相棒がドラフトの PR の中で作ります。ひな形だけの PR はマージしない",
+                          ("設計の相棒（design-partner）に、対象と上流（docs/upstream/）を伝えて頼む。"
+                           + ("初めてなら、全体を「土台」として1本の PR で頼む（harness/how-to-develop.md の「土台 → 不足を足す → 分担」）"
+                              if first else "相棒が scaffold でひな形を作り、中身を書いてドラフトの PR を出す"))))
     lack = sorted(i for i, (_, st) in states.items() if st in ("未着手", "必須不足") and i in files and i not in busy)
     if busy:
         facts["busy"] = busy
@@ -293,7 +297,7 @@ def local_state(busy=None, busy_prs=None):
     import gaps  # noqa: E402
     for t in cat.data.get("書類の種類", []):
         m = id_design.SOURCE_RE.match(id_design.source_of(t))
-        # もとになる書類のファイルがまだなければ案内しない（先に「ひな形を作る」が出る。ないファイルに書けとは言わない）
+        # もとになる書類のファイルがまだなければ案内しない（先に「設計の相棒にドラフトを頼む」が出る。ないファイルに書けとは言わない）
         src_files = [i for i, r in cat.instances.items() if r["書類ID"] == (m.group(1) if m else None) and i in files]
         if m and src_files and (t.get("状態") or "").strip() not in ("廃止", "使わない") \
                 and not id_design.source_names(DESIGN, m.group(1), m.group(2)):
@@ -339,7 +343,8 @@ def local_state(busy=None, busy_prs=None):
     _, specs = report.requirements(ROOT)
     facts["handoff"] = [(f, lid, text) for f, rows in specs.items() for lid, text in rows if lid not in refs]
     facts["specs"] = sum(len(rows) for rows in specs.values())
-    facts.update(reqs=reqs, untested=sorted(r for r in reqs if r not in refs),
+    # 完了条件・テスト仕様がまだ1行もない要件（未決だけ）は、実装の issue を勧めない
+    facts.update(reqs=reqs, untested=sorted(r for r in reqs if r not in refs and r not in report.undecided_reqs(ROOT)),
                  docs=states, done=sum(1 for _, s in states.values() if s == "完了"))
     return todos, facts, cat
 

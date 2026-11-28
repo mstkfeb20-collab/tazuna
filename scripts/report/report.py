@@ -65,6 +65,18 @@ def requirements(root):
     return reqs, specs
 
 
+def undecided_reqs(root):
+    """背景・見出しと「未決」のほかに行がない要件ファイル（完了条件もテスト仕様も条件もまだない）の REQ の集合。実装できるものがない"""
+    out = set()
+    for path in sorted(glob.glob(os.path.join(root, "docs", "requirements", "*.md"))):
+        text = read(path)
+        items = [s for s in (line.strip() for line in text.splitlines()) if s.startswith("- ")]
+        if any(not s.startswith(("- 背景:", "- 完了条件:", "- 未決")) for s in items):
+            continue
+        out |= {m.group(0) for l in text.splitlines() if l.startswith("## ") for m in [REQ_RE.match(l[3:].strip())] if m}
+    return out
+
+
 def tasks(root):
     """[(行ID, 本文, 作業一覧のファイル)]"""
     out = []
