@@ -22,6 +22,8 @@
   機械で守る項目で業務承認=要の根拠    → 機能別: 要件ファイルの「型・Lint で守る決まり」 / 共通: 候補ファイル
   機能別の書類で、必須の見出しが空のもの → 要件ファイルの「未決」（決まるまで実装しない。決めて書かないなら「該当なし（理由）」）
   「（案）」で始まる行（AI が仮に置いた判断で、人がまだ確かめていない） → 決定としては運ばない。機能別の書類なら要件ファイルの「未決」に案として載せる
+  ひな形のまま（行も「該当なし」もない）の書類 → 転記しない。機能別の書類は、同じ機能の書類がすべてひな形のままのときだけ転記しない
+    （書き始めていない機能を「未決だらけの要件」にしない。1枚でも書き始めたら、ひな形のままの書類も「未決」として載せる）
 """
 import argparse
 import hashlib
@@ -82,6 +84,12 @@ def undecided(path, doc, cat):
             if r["記載"] == "必須" and i not in have and i not in na]
 
 
+def blank(path):
+    """ひな形のまま（項番の付いた行も「該当なし」もない）か"""
+    _, lines, na = catalog.parse_design(open(path, encoding="utf-8").read())
+    return not na and not any(num is not None for _, num, _, _ in lines)
+
+
 def plan(folder):
     """転記の計画。({相対パス: {書類実体ID: [行]}}, {相対パス: 新規作成時の見出し}, {書類実体ID: 転記元の指紋})"""
     cat = catalog.load(folder)
@@ -94,9 +102,16 @@ def plan(folder):
         out.setdefault(path, {}).setdefault(inst, []).extend(body)
         headers.setdefault(path, header)
 
+    # ひな形のままの書類。機能別の書類は、機能ごとに「すべてひな形のまま」かで決める
+    empty = {i for i, n in files.items() if i[:4] in cat.docs and blank(os.path.join(folder, n))}
+    started = {cat.function_of(i) for i in files if i[:4] in cat.docs and i not in empty and cat.function_of(i)}
+
     for inst, name in sorted(files.items()):
         doc = inst[:4]
         if doc not in cat.docs:
+            continue
+        if inst in empty and cat.function_of(inst) not in started:
+            srcs[inst] = "blank"  # 転記するものがない（status は「—」）
             continue
         lines = read_lines(os.path.join(folder, name), inst, cat)
         func = cat.function_of(inst)

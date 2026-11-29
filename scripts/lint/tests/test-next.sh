@@ -37,8 +37,13 @@ catalog.write_snapshot(d, sys.argv[1])
 EOF
 rm "$w/docs/design/ID設計.tmp"
 out=$(run --local)
-check "ファイルのない書類は、ひな形を作る" "**設計書のひな形を作る（1 件）**" "$out"
+check "ファイルのない書類は、設計の相棒にドラフトを頼む" "**設計の相棒に、設計書のドラフトを頼む（ファイルのない書類 1 件）**" "$out"
+check "初めてなら土台として頼む" "全体を「土台」として1本の PR で頼む" "$out"
+check "ひな形だけの PR はマージしない" "ひな形だけの PR はマージしない" "$out"
 
+printf '## REQ-22001 予約取消\n\n- 完了条件:\n\n### 未決（S-22-001 処理設計書）\n\n- 未決: 相関チェック（S-22-001/D-03002）\n' > "$w/docs/requirements/S-22-001_予約取消.md"
+no() { if grep -qF -- "$2" <<<"$3"; then fail=$((fail + 1)); echo "NG: $1（「$2」がある）"; else pass=$((pass + 1)); fi; }
+no "未決しかない要件は、実装の issue を勧めない" "REQ-22001 を実装する issue を作る" "$(run --local)"
 printf '## REQ-22001 予約取消\n\n- 完了条件:\n  - 取り消せる\n' > "$w/docs/requirements/S-22-001_予約取消.md"
 out=$(run --local)
 check "テストのない要件は、issue を作る" "**REQ-22001 を実装する issue を作る**" "$out"
@@ -52,7 +57,7 @@ out=$(run --local)
 
 no() { if grep -qF -- "$2" <<<"$3"; then fail=$((fail + 1)); echo "NG: $1（「$2」がある）"; else pass=$((pass + 1)); fi; }
 
-# 案内の順: ファイルのない書類（もとになる設計書）に書けとは言わない。先にひな形を作る
+# 案内の順: ファイルのない書類（もとになる設計書）に書けとは言わない。先に相棒にドラフトを頼む
 python3 "$SNAP" "$w/docs/design/ID設計.tmp" "S-20-001|データモデル設計書|"
 python3 - "$w/docs/design/ID設計.md" "$w/docs/design/ID設計.tmp" "$ROOT" <<'PY'
 import sys
@@ -62,7 +67,7 @@ catalog.write_snapshot(d, sys.argv[1])
 PY
 rm "$w/docs/design/ID設計.tmp"
 out=$(run --local)
-check "もとになる設計書のファイルがなければ、ひな形を先に案内する" "**設計書のひな形を作る（2 件）**" "$out"
+check "もとになる設計書のファイルがなければ、相棒へのドラフトの依頼を先に案内する" "**設計の相棒に、設計書のドラフトを頼む（ファイルのない書類 2 件）**" "$out"
 no "ファイルのない設計書のテーブル一覧は案内しない" "テーブル一覧」を書く" "$out"
 
 # 立ち上げ: テンプレートのままのファイルがあれば、最初に案内する
