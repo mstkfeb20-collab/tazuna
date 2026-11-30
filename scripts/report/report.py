@@ -77,6 +77,16 @@ def undecided_reqs(root):
     return out
 
 
+def proposal_reqs(root):
+    """「未決（案）」の行（土台で（案）のまま転記された行）が残る要件ファイルの REQ の集合。機能を仕上げてから実装する"""
+    out = set()
+    for path in sorted(glob.glob(os.path.join(root, "docs", "requirements", "*.md"))):
+        text = read(path)
+        if any(line.strip().startswith("- 未決（案）") for line in text.splitlines()):
+            out |= {m.group(0) for l in text.splitlines() if l.startswith("## ") for m in [REQ_RE.match(l[3:].strip())] if m}
+    return out
+
+
 def tasks(root):
     """[(行ID, 本文, 作業一覧のファイル)]"""
     out = []

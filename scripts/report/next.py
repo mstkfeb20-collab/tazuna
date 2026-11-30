@@ -188,11 +188,20 @@ def review_todos(prs):
 
     props = review_record.pending_proposals(DESIGN) if catalog.design_files(DESIGN) else []
     if props:  # 手元（今のブランチ）の設計書
-        shown = "、".join(lid for lid, _, _ in props[:5]) + ("…" if len(props) > 5 else "")
+        per = {}
+        for lid, _, _ in props:
+            per[lid.split("/")[0]] = per.get(lid.split("/")[0], 0) + 1
+        names = catalog.design_files(DESIGN)
+        shown = "、".join(f"{names.get(i, i).removesuffix('.md')} {n}" for i, n in sorted(per.items())[:8]) + ("…" if len(per) > 8 else "")
         out.append(Todo(48, "社員", f"設計書の（案）{len(props)} 行を確かめる",
-                        f"AI が仮に置いた業務の判断で、人がまだ確かめていません: {shown}。"
-                        "（案）のままの行は決定として転記されず（未決になる）、レビューにも進めません（COMMON-011）",
-                        "業務として正しければ「（案）」を外す。違えば書き直す。決まっていなければ行を消して質問（issue）にする"))
+                        f"AI が仮に置いた業務の判断で、人がまだ確かめていません（書類ごとの行数: {shown}）。"
+                        "（案）のままの行は決定として転記されず（未決になる）、レビューにも進めません（COMMON-011）。"
+                        "（案）の残る機能には、実装の issue を勧めません",
+                        "開いている設計の PR があれば、その PR のコメントで答える（回答: n・保留: n）。"
+                        "なければ、単位を決めて設計の相棒に「（案）を確かめる PR」を頼む（issue を相棒に割り当てる。手元ならチャット）。"
+                        "単位は、共通の書類（方式・コード定義・データモデルなど）を先に、そのあと機能ごと（処理・画面・テスト仕様を1本）に、"
+                        "ほかの機能から使われる機能から（harness/how-to-develop.md の「土台 → 不足を足す → 仕上げる」）。"
+                        "業務として正しければ「（案）」を外す。違えば書き直す。決まっていなければ保留にして質問（issue）にする"))
     if prs is None:
         fp_, rows = review_record.read_record(os.path.join(ROOT, rec))
         if fp_ is not None and catalog.design_files(DESIGN) and fp_ != review_record.fingerprint(DESIGN):
@@ -265,7 +274,7 @@ def local_state(busy=None, busy_prs=None):
                           "書くと決めた書類のファイルがまだありません: " + "、".join(nofile[:6]) + ("…" if len(nofile) > 6 else "")
                           + "。ひな形（scaffold）は相棒がドラフトの PR の中で作ります。ひな形だけの PR はマージしない",
                           ("設計の相棒（design-partner）に、対象と上流（docs/upstream/）を伝えて頼む。"
-                           + ("初めてなら、全体を「土台」として1本の PR で頼む（harness/how-to-develop.md の「土台 → 不足を足す → 分担」）"
+                           + ("初めてなら、全体を「土台」として1本の PR で頼む（harness/how-to-develop.md の「土台 → 不足を足す → 仕上げる」）"
                               if first else "相棒が scaffold でひな形を作り、中身を書いてドラフトの PR を出す"))))
     lack = sorted(i for i, (_, st) in states.items() if st in ("未着手", "必須不足") and i in files and i not in busy)
     if busy:
@@ -344,7 +353,9 @@ def local_state(busy=None, busy_prs=None):
     facts["handoff"] = [(f, lid, text) for f, rows in specs.items() for lid, text in rows if lid not in refs]
     facts["specs"] = sum(len(rows) for rows in specs.values())
     # 完了条件・テスト仕様がまだ1行もない要件（未決だけ）は、実装の issue を勧めない
-    facts.update(reqs=reqs, untested=sorted(r for r in reqs if r not in refs and r not in report.undecided_reqs(ROOT)),
+    # （案）の未決が残る機能（土台のあと）は、仕上げるまで実装の issue を勧めない（決まるたびに作り直しになる）
+    waiting = report.undecided_reqs(ROOT) | report.proposal_reqs(ROOT)
+    facts.update(reqs=reqs, untested=sorted(r for r in reqs if r not in refs and r not in waiting),
                  docs=states, done=sum(1 for _, s in states.values() if s == "完了"))
     return todos, facts, cat
 
