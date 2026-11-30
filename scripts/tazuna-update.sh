@@ -167,3 +167,4 @@ fi
 echo "  $step. scripts/lint/run-all.sh と bash .github/hooks/tests/test-guard.sh を実行する"
 echo "  $((step + 1)). deny-commands.txt・protected-paths.txt は案件のファイルなので取り込まれない。tazuna 側の同名ファイルと見比べ、型の部分の変更を手で反映する"
 echo "  $((step + 2)). ブランチを切ってコミットし、案件リポジトリでPRを出す"
+echo "  $((step + 3)). マージしたあと、開いている PR の CI は「Update branch」（GitLab は「リベース」か main の取り込み）で動かし直す。Re-run は前の main とのマージで判定し、取り込んだ直しが効かない"
