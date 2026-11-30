@@ -177,5 +177,9 @@ out=$(cd "$r" && python3 -c "import sys; sys.path.insert(0, '$ROOT/scripts/desig
 if grep -qF "'RESERVE': ['S-22-001/D-05006/1']" <<<"$out"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "NG: テーブルから CRUD の行を逆引きできる: $out"; fi
 rm -rf "$r"
 
+# ファイル名: 使えない文字と空白だけを除く（英字の s を消さない。テーブル名 reservation・bank_deposit など）
+out=$(python3 -c "import sys; sys.path.insert(0, '$ROOT/scripts/design'); import catalog; print(catalog.file_name('S-16-004', 'reservation'), catalog.file_name('S-16-009', 'bank_deposit'), catalog.file_name('S-22-001', '予約 登録/取消'))")
+[ "$out" = "S-16-004_reservation.md S-16-009_bank_deposit.md S-22-001_予約登録取消.md" ] && { pass=$((pass + 1)); } || { fail=$((fail + 1)); echo "NG: ファイル名から使えない文字と空白だけを除く: $out"; }
+
 echo "design-docs: ${pass} 件成功 / ${fail} 件失敗"
 [ "$fail" -eq 0 ]

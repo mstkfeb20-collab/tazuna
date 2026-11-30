@@ -270,5 +270,8 @@ def design_files(folder):
     return out
 
 
+FILE_NAME_DROP = re.compile(r'[\\/:*?"<>|\s]')  # ファイル名に使えない文字と空白
+
+
 def file_name(inst, name):
-    return f"{inst}_{re.sub(r'[\\\\/:*?\"<>|\\s]', '', name)}.md"
+    return f"{inst}_{FILE_NAME_DROP.sub('', name)}.md"
