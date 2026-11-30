@@ -44,6 +44,8 @@ check "ひな形だけの PR はマージしない" "ひな形だけの PR は�
 printf '## REQ-22001 予約取消\n\n- 完了条件:\n\n### 未決（S-22-001 処理設計書）\n\n- 未決: 相関チェック（S-22-001/D-03002）\n' > "$w/docs/requirements/S-22-001_予約取消.md"
 no() { if grep -qF -- "$2" <<<"$3"; then fail=$((fail + 1)); echo "NG: $1（「$2」がある）"; else pass=$((pass + 1)); fi; }
 no "未決しかない要件は、実装の issue を勧めない" "REQ-22001 を実装する issue を作る" "$(run --local)"
+printf '## REQ-22001 予約取消\n\n- 完了条件:\n  - 取り消せる\n\n### 未決（S-22-001 処理設計書）\n\n- 未決（案）: 相関チェック（S-22-001/D-03002/1）: 大人は1人以上\n' > "$w/docs/requirements/S-22-001_予約取消.md"
+no "（案）の未決が残る要件（土台のあと）は、実装の issue を勧めない" "REQ-22001 を実装する issue を作る" "$(run --local)"
 printf '## REQ-22001 予約取消\n\n- 完了条件:\n  - 取り消せる\n' > "$w/docs/requirements/S-22-001_予約取消.md"
 out=$(run --local)
 check "テストのない要件は、issue を作る" "**REQ-22001 を実装する issue を作る**" "$out"
@@ -150,7 +152,11 @@ check "点検の後に設計書が変われば、点検し直すよう案内す�
 f=$(ls "$w"/docs/design/S-22-*.md | head -1)
 inst=$(basename "$f" | cut -c1-8)
 printf '\n## D-03002 相関チェック\n\n- [1] （案）大人は1人以上\n' >> "$f"
-check "業務承認が要の見出しの（案）を確かめるよう案内する" "**設計書の（案）1 行を確かめる**（社員）" "$(run --local)"
+out=$(run --local)
+check "業務承認が要の見出しの（案）を確かめるよう案内する" "**設計書の（案）1 行を確かめる**（社員）" "$out"
+check "（案）は書類ごとの行数で示す" "（書類ごとの行数: S-22-" "$out"
+check "開いている PR がなければ、相棒に（案）を確かめる PR を頼む" "設計の相棒に「（案）を確かめる PR」を頼む" "$out"
+check "共通の書類を先にする" "共通の書類（方式・コード定義・データモデルなど）を先に" "$out"
 
 echo "next: ${pass} 件成功 / ${fail} 件失敗"
 [ "$fail" -eq 0 ]
