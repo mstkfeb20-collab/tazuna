@@ -117,7 +117,8 @@ def test_refs(root):
 
 
 def doc_states(root):
-    """{書類実体ID: (名前, 状態)}。状態はそのツリーの中だけで決める（未着手・必須不足・完了・書かない・廃止）"""
+    """{書類実体ID: (名前, 状態)}。状態はそのツリーの中だけで決める（未着手・必須不足・（案）あり・完了・書かない・廃止）。
+    （案）あり は、必須の見出しは埋まったが業務の見出しに「（案）」が残るもの（id_design.py progress と同じ）"""
     folder = os.path.join(root, "docs", "design")
     if not os.path.isfile(os.path.join(folder, "ID設計.md")):
         return {}
@@ -134,11 +135,12 @@ def doc_states(root):
             continue
         _, lines, na = catalog.parse_design(read(os.path.join(folder, name)))
         written = {u for _, n, t, u in lines if n and not t.startswith("（廃止）")}
+        props = any(n and t.startswith("（案）") and (cat.items.get(u) or {}).get("業務承認") == "要" for _, n, t, u in lines)
         need = {i for i, rec in cat.records.get(r["書類ID"], {}).items() if rec["記載"] == "必須"}
         if not written:
             out[inst] = (r["名前"], "未着手")
         else:
-            out[inst] = (r["名前"], "完了" if need <= (written | na) else "必須不足")
+            out[inst] = (r["名前"], ("（案）あり" if props else "完了") if need <= (written | na) else "必須不足")
     return out
 
 

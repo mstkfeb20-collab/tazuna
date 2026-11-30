@@ -50,8 +50,8 @@ def where(root="."):
     return base.rstrip("/") + "/api/v4", m.group(4)
 
 
-def api(path, method="GET", data=None, root="."):
-    """path は「projects/:id/…」のように書く。GET は全ページをまとめて返す。使えなければ None"""
+def api(path, method="GET", data=None, root=".", first_page=False):
+    """path は「projects/:id/…」のように書く。GET は全ページをまとめて返す（first_page なら最初のページだけ）。使えなければ None"""
     base, proj = where(root)
     if not base or not token():
         return None
@@ -73,7 +73,7 @@ def api(path, method="GET", data=None, root="."):
             out = (out or []) + got
         else:
             return got
-        if nxt:
+        if nxt and not first_page:
             url = re.sub(r"([?&])page=\d+", "", url)
             url += ("&" if "?" in url else "?") + f"page={nxt}"
         else:

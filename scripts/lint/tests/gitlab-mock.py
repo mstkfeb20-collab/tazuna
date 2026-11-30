@@ -65,6 +65,11 @@ class H(BaseHTTPRequestHandler):
         if u.path.startswith(f"{P}/merge_requests/") and u.path.endswith("/notes"):
             page = q.get("page", ["1"])[0]
             return self.send(NOTES[page], headers={"X-Next-Page": "2"} if page == "1" else {})
+        if u.path == f"{P}/jobs":  # 新しい順。main の最後の転記は失敗、develop は失敗のあと成功（次のページは読まない）
+            return self.send([{"name": "lint", "ref": "main", "status": "failed"},
+                              {"name": "transcribe", "ref": "main", "status": "failed", "web_url": "http://gl/j/3"},
+                              {"name": "transcribe", "ref": "develop", "status": "success"},
+                              {"name": "transcribe", "ref": "develop", "status": "failed"}], headers={"X-Next-Page": "2"})
         if u.path.startswith(f"{P}/pipelines/") and u.path.endswith("/jobs"):
             return self.send(JOBS.get(int(u.path.split("/")[-2]), []))
         if u.path.startswith(f"{P}/merge_requests/") and u.path.endswith("/diffs"):

@@ -158,5 +158,22 @@ check "（案）は書類ごとの行数で示す" "（書類ごとの行数: S-
 check "開いている PR がなければ、相棒に（案）を確かめる PR を頼む" "設計の相棒に「（案）を確かめる PR」を頼む" "$out"
 check "共通の書類を先にする" "共通の書類（方式・コード定義・データモデルなど）を先に" "$out"
 
+# GitHub: 最後の「転記」のワークフローが失敗した統合先を案内する（gh のまね）
+mkdir -p "$w/bin"
+cat > "$w/bin/gh" <<'EOF2'
+#!/usr/bin/env bash
+case "$*" in
+  *"pulls?state=open"*) echo '[{"number":5,"title":"転記","head":{"ref":"tazuna/transcribe-develop","sha":"abc"},"assignees":[],"draft":false,"user":{"login":"bot"}}]' ;;
+  *"issues?state=open"*) echo '[]' ;;
+  *"tazuna-transcribe.yml/runs"*) echo '{"workflow_runs":[{"head_branch":"main","conclusion":"failure","html_url":"https://gh/run/1"},{"head_branch":"main","conclusion":"success"},{"head_branch":"develop","conclusion":"failure"}]}' ;;
+  *) echo '[]' ;;
+esac
+EOF2
+chmod +x "$w/bin/gh"
+out=$(cd "$w" && TAZUNA_ROOT="$w" TAZUNA_PLATFORM=github PATH="$w/bin:$PATH" python3 "$ROOT/scripts/report/next.py" 2>&1)
+check "最後の転記が失敗した統合先を案内する" "**転記のワークフローが失敗している（main）**" "$out"
+check "PR を作る権限の設定を案内する" "Allow GitHub Actions to create and approve pull requests" "$out"
+no "転記の PR が開いている統合先は案内しない" "転記のワークフローが失敗している（develop）" "$out"
+
 echo "next: ${pass} 件成功 / ${fail} 件失敗"
 [ "$fail" -eq 0 ]

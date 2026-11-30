@@ -34,6 +34,9 @@ nocheck "MR が閉じる issue は担当者を求めない" "issue #7 の担当�
 nocheck "担当者のいる issue は求めない" "issue #9 の担当者を決める" "$out"
 nocheck "issue のある要件は issue を作らせない" "REQ-22002 を実装する issue を作る" "$out"
 nocheck "GitHub の承認の手順を出さない" "Approve and run workflows" "$out"
+check "最後の転記のジョブが失敗した統合先を案内する" "転記のジョブが失敗している（main）" "$out"
+check "転記の失敗はトークンの設定を案内する" "TAZUNA_GITLAB_TOKEN" "$out"
+nocheck "あとで成功した統合先は案内しない" "転記のジョブが失敗している（develop）" "$out"
 # 複数人の進み具合: MR が触っている設計書は、下書きなら執筆中、そうでなければレビュー中
 out=$(cd "$ROOT/scripts/report" && TAZUNA_PLATFORM=gitlab python3 -c '
 import changes
