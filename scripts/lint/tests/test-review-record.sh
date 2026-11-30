@@ -46,6 +46,8 @@ check ok "ドラフトでは（案）が残っていても止めない" $PR TAZU
 check ok "「設計の段階: 土台」の PR では（案）を止めない" $PR "TAZUNA_PR_BODY=対象要件: なし
 設計の段階: 土台"
 echo "$out" | grep -q "土台の PR なので" && ok || ng "土台の PR では（案）を警告として伝える"
+check ng "PR テンプレートの説明（コメント）だけでは土台にしない" $PR "TAZUNA_PR_BODY=$(cat "$ROOT/.github/pull_request_template.md")"
+grep -q '設計の段階: 土台' "$ROOT/.github/pull_request_template.md" && ok || ng "PR テンプレートに「設計の段階: 土台」の書き方がある"
 sed -i 's/^- \[2\] （案）/- [2] /' "$w/docs/design/S-22-001_予約登録.md"; TAZUNA_ROOT="$w" python3 "$PY" stamp >/dev/null
 check ok "（案）を外せば通す" $PR
 rm -rf "$w"
