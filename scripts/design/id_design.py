@@ -364,7 +364,8 @@ def local_changed(base, rel):
 
 def cmd_progress(folder, cat, base=None):
     """書類ごとの状態。全員に同じく見えるよう、統合先のブランチの内容と開いている PR から決める。
-      完了・必須不足・未着手 … 統合先のブランチの内容
+      完了・（案）あり・必須不足・未着手 … 統合先のブランチの内容（（案）あり は、必須の見出しは埋まったが、
+                             業務の見出しに AI の仮置き「（案）」が残るもの。土台をマージしたあとの仕上げ前）
       レビュー中・執筆中     … その設計書を触っている、開いている PR（ドラフトなら執筆中）
       手元で変更中（PR なし） … 手元だけで変えている。他の人からは見えないので、ドラフトの PR を出す"""
     import transcribe
@@ -398,6 +399,8 @@ def cmd_progress(folder, cat, base=None):
         for _, _, _, under in live:
             written[under] = written.get(under, 0) + 1
         done_need = {i for i in need if i in written or i in na}
+        props = sum(1 for _, _, text, under in live
+                    if text.startswith("（案）") and (cat.items.get(under) or {}).get("業務承認") == "要")
         pr_state, pr_shown = changes.state_of(prs.get(inst))
         if r["作成"] in ("書かない", "廃止"):
             state = r["作成"]
@@ -408,11 +411,11 @@ def cmd_progress(folder, cat, base=None):
         elif not live:
             state = "未着手"
         else:
-            state = "完了" if done_need == need else "必須不足"
+            state = ("（案）あり" if props else "完了") if done_need == need else "必須不足"
         req = f"REQ-{doc[2:]}{inst[-3:]}"
         req = req if req in defined else ""
         prog.append({"書類実体ID": inst, "名前": r["名前"], "機能": r["機能"], "状態": state, "PR": pr_shown,
-                     "必須の見出し": f"{len(done_need)}/{len(need)}", "行": str(len(live)),
+                     "必須の見出し": f"{len(done_need)}/{len(need)}", "行": str(len(live)), "（案）": str(props) if props else "",
                      "転記": trans.get(inst, "—"),
                      "要件": req, "テスト": ("あり" if req in tests else "未実装") if req else ""})
         if r["作成"] in ("書かない", "廃止"):
@@ -423,7 +426,7 @@ def cmd_progress(folder, cat, base=None):
     return prog, cover
 
 
-PROGRESS_COLS = ["書類実体ID", "名前", "機能", "状態", "PR", "必須の見出し", "行", "転記", "要件", "テスト"]
+PROGRESS_COLS = ["書類実体ID", "名前", "機能", "状態", "PR", "必須の見出し", "行", "（案）", "転記", "要件", "テスト"]
 COVER_COLS = ["書類実体ID", "名前", "項番", "設計項目", "記載", "状況"]
 LOCAL_DIR = ".tazuna-local"
 

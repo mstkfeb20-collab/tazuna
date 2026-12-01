@@ -33,7 +33,14 @@ jobs:
           python-version: '3.12'
 
       - name: Python のライブラリ（ID 設計のツールが Excel を読む）
-        run: pip install openpyxl
+        # エージェントの作業中の python3 は、setup-python のものとは限らない（OS の /usr/bin/python3 のことがある）。
+        # どちらで動いても読めるよう、両方に入れて確かめる（入っていないと Lint の COMMON-009 が失敗する）
+        run: |
+          pip install openpyxl
+          sudo apt-get update -q && sudo apt-get install -y -q python3-openpyxl
+          python3 -c 'import openpyxl'
+          /usr/bin/python3 -c 'import openpyxl'
+          echo "python3: $(command -v python3)"
 
       - name: Maven の依存ライブラリとプラグインを取っておく
         # プラグインは版まで指定する（短い名前 dependency: は、取得に失敗したとき「プラグインが見つからない」になる）。

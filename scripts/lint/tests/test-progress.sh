@@ -75,6 +75,51 @@ PY
 )
 ok "統合先に入った設計書は、統合先の内容で決める（必須不足か完了）" '[ "$state" = 必須不足 ] || [ "$state" = 完了 ]'
 
+# 必須の見出しを全部埋めても、業務の見出しに（案）が残れば「（案）あり」（土台のあとの仕上げ前）
+fill() { TAZUNA_ROOT="$w" python3 - "$w/docs/design" "$1" "$2" <<'PY'
+import sys, re, os
+sys.path.insert(0, os.path.join(os.environ.get("TAZUNA_SRC", ""), "scripts", "design"))
+import catalog
+folder, name, prop = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
+cat = catalog.load(folder)
+p = os.path.join(folder, name)
+out, used = [], False
+for line in open(p, encoding="utf-8").read().splitlines():
+    out.append(line)
+    m = re.match(r"^## (D-\d{5})", line)
+    if m:
+        it = cat.items.get(m.group(1)) or {}
+        mark = "（案）" if prop and not used and it.get("業務承認") == "要" else ""
+        used = used or bool(mark)
+        out += ["", f"- [1] {mark}決めたこと"]
+open(p, "w", encoding="utf-8").write("\n".join(out) + "\n")
+print("used" if used else "none")
+PY
+}
+for d in "${docs[@]}"; do
+  [ "$(TAZUNA_SRC="$ROOT" fill "$d" 1)" = used ] && { pd="$d"; break; }
+  g checkout -q -- "docs/design/$d"
+done
+if [ -n "${pd:-}" ]; then
+  g commit -qam "（案）を残して埋めた"
+  rm -f "$w/bin/gh"; printf '#!/bin/sh\nexit 1\n' > "$w/bin/gh"; chmod +x "$w/bin/gh"
+  run progress --base main >/dev/null
+  row=$(python3 - "$w/.tazuna-local/進捗.xlsx" "$(id "$pd")" <<'PY'
+import sys
+from openpyxl import load_workbook
+ws = load_workbook(sys.argv[1])["進捗"]
+head = [c.value for c in ws[1]]
+for r in ws.iter_rows(min_row=2, values_only=True):
+    if r[0] == sys.argv[2]: print(r[head.index("状態")], r[head.index("（案）")])
+PY
+)
+  ok "必須を埋めても（案）が残れば「（案）あり」（$row）" '[ "$row" = "（案）あり 1" ]'
+  st=$(cd "$ROOT/scripts/report" && TAZUNA_ROOT="$w" python3 -c "import report; print(report.doc_states('$w')['$(id "$pd")'][1])")
+  ok "レポートの状態も「（案）あり」（$st）" '[ "$st" = "（案）あり" ]'
+else
+  fail=$((fail + 1)); echo "NG: 業務承認が要の見出しのある書類が見つからない"
+fi
+
 # 手元が統合先より遅れていても（まだ pull していない）、自分の変更とは扱わない
 g checkout -q -- "docs/design/${docs[3]}"
 g checkout -q -b old HEAD~1

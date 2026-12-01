@@ -12,6 +12,7 @@ CI の環境、origin の URL の順で決める。社内の GitLab で URL に 
 GitLab では gitlab.py が TAZUNA_GITLAB_TOKEN（なければ GITLAB_TOKEN）で読む。
 """
 import argparse
+import datetime
 import json
 import os
 import re
@@ -356,11 +357,35 @@ def local_state(busy=None, busy_prs=None):
     # （案）の未決が残る機能（土台のあと）は、仕上げるまで実装の issue を勧めない（決まるたびに作り直しになる）
     waiting = report.undecided_reqs(ROOT) | report.proposal_reqs(ROOT)
     facts.update(reqs=reqs, untested=sorted(r for r in reqs if r not in refs and r not in waiting),
-                 docs=states, done=sum(1 for _, s in states.values() if s == "完了"))
+                 docs=states, done=sum(1 for _, s in states.values() if s == "完了"),
+                 proposed=sum(1 for _, s in states.values() if s == "（案）あり"))
     return todos, facts, cat
 
 
 # ---- GitHub ----
+
+TRANSCRIBE_FAILED = "設計書の変更は統合先に入ったのに、転記の{pr}が出ていません。転記しないと、要件（docs/requirements/）が設計書より古いままになります"
+
+
+def transcribe_failures_github(prs):
+    """統合先のブランチごとに、最後の「転記」のワークフローが失敗していれば案内する（PR を作る権限の設定漏れが多い）"""
+    since = (datetime.date.today() - datetime.timedelta(days=14)).isoformat()
+    got = gh(f"repos/{{owner}}/{{repo}}/actions/workflows/tazuna-transcribe.yml/runs?status=completed&created=%3E%3D{since}&per_page=100")
+    last = {}
+    for r in (got or {}).get("workflow_runs", []) if isinstance(got, dict) else []:
+        last.setdefault(r.get("head_branch"), r)  # 新しい順
+    opened = {(p.get("head") or {}).get("ref") for p in prs}
+    out = []
+    for br, r in sorted(last.items()):
+        if r.get("conclusion") != "failure" or f"tazuna/transcribe-{br.replace('/', '-')}" in opened:
+            continue
+        out.append(Todo(35, "案件リーダー", f"転記のワークフローが失敗している（{br}）", TRANSCRIBE_FAILED.format(pr=" PR "),
+                        f"ログ（{r.get('html_url', '')}）に「not permitted to create or approve pull requests」があれば、"
+                        "Settings → Actions → General の「Allow GitHub Actions to create and approve pull requests」をオンにして、"
+                        "失敗した「転記」を Re-run する（転記の結果はブランチ tazuna/transcribe-… に push 済みのことがある）。"
+                        "ほかの原因ならログを読む。急ぐなら手元で python3 scripts/design/transcribe.py を実行して PR を出す"))
+    return out
+
 
 def github_state(facts):
     todos, gfacts = [], {}
@@ -422,6 +447,7 @@ def github_state(facts):
             todos.append(Todo(25, "社員", f"issue #{i['number']} を Copilot に割り当てる",
                               f"要件 {', '.join(sorted(set(found)))} の issue が、まだ誰にも渡っていません",
                               f"issue #{i['number']} の Assignees で Copilot を選ぶ"))
+    todos += transcribe_failures_github(prs)
     gfacts["prs"], gfacts["issues"] = len(prs), len(issues)
     gfacts["unlinked"] = [r for r in facts.get("untested", []) if r not in linked]
     return todos, gfacts
@@ -429,6 +455,26 @@ def github_state(facts):
 
 # ---- GitLab ----
 # GitLab では、エージェントは手元（VS Code の Copilot）で動く。MR は作業する人が作り、CI の承認待ちはない。
+
+def transcribe_failures_gitlab(mrs):
+    """統合先のブランチごとに、最後の transcribe ジョブが失敗していれば案内する（トークンの設定漏れが多い）"""
+    jobs = gitlab.api("projects/:id/jobs?per_page=100", root=ROOT, first_page=True) or []
+    last = {}
+    for j in jobs:  # 新しい順
+        if j.get("name") == "transcribe" and j.get("status") in ("success", "failed"):
+            last.setdefault(j.get("ref"), j)
+    opened = {m.get("source_branch") for m in mrs}
+    out = []
+    for br, j in sorted(last.items()):
+        if j.get("status") != "failed" or f"tazuna/transcribe-{br.replace('/', '-')}" in opened:
+            continue
+        out.append(Todo(35, "案件リーダー", f"転記のジョブが失敗している（{br}）", TRANSCRIBE_FAILED.format(pr=" MR "),
+                        f"ログ（{j.get('web_url', '')}）に「コミットできませんでした」「MR を出せませんでした」があれば、"
+                        "Settings → CI/CD → Variables の TAZUNA_GITLAB_TOKEN（プロジェクトのアクセストークン。ロール Developer 以上・スコープ api・"
+                        "マスクする）を確かめて、ジョブを Retry する。ほかの原因ならログを読む。"
+                        "急ぐなら手元で python3 scripts/design/transcribe.py を実行して MR を出す"))
+    return out
+
 
 def gitlab_state(facts):
     todos, gfacts = [], {}
@@ -499,6 +545,7 @@ def gitlab_state(facts):
             todos.append(Todo(25, "案件リーダー", f"issue #{i['iid']} の担当者を決める",
                               f"要件 {', '.join(sorted(set(found)))} の issue が、まだ誰にも渡っていません",
                               f"issue #{i['iid']} の Assignee に作業する人を入れる。その人が手元の Copilot に issue の本文を渡して作業し、MR を出す"))
+    todos += transcribe_failures_gitlab(mrs)
     gfacts["prs"], gfacts["issues"] = len(mrs), len(issues)
     gfacts["unlinked"] = [r for r in facts.get("untested", []) if r not in linked]
     return todos, gfacts
@@ -594,7 +641,8 @@ def main():
         stage = "止まっているものはありません"
     out = [f"## 今の段階: {stage}", ""]
     if docs:
-        out.append(f"- 書類: {len(docs)} 件（完了 {facts.get('done', 0)}）")
+        out.append(f"- 書類: {len(docs)} 件（完了 {facts.get('done', 0)}"
+                   + (f"・（案）あり {facts['proposed']}" if facts.get("proposed") else "") + "）")
         if facts.get("busy"):
             out.append("- 開いている PR で書いている・レビュー中の書類: "
                        + "、".join(f"{i} {v}" for i, v in sorted(facts["busy"].items())))
