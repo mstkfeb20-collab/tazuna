@@ -29,5 +29,6 @@ scripts/report/*
 docs/requirements/*
 docs/domain/invariants.md
 docs/upstream/*
+harness/design-gate.txt
 #
 # --- 案件で追加するもの ---

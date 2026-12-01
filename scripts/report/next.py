@@ -238,6 +238,48 @@ def review_todos(prs):
 INST_RE_FILE = re.compile(r"^docs/design/(?:.*/)?S-\d{2}-\d{3}.*\.md$")
 
 
+GATE_FILE = "harness/design-gate.txt"
+
+
+def design_gate(root):
+    """(関門の単位, 出口の記録)。ファイルや行がなければ（一括, ""）"""
+    gate, exit_ = "一括", ""
+    try:
+        text = open(os.path.join(root, GATE_FILE), encoding="utf-8").read()
+    except OSError:
+        return gate, exit_
+    for line in text.splitlines():
+        m = re.match(r"^関門[:：]\s*(一括|機能ごと)\s*$", line)
+        if m:
+            gate = m.group(1)
+        m = re.match(r"^出口[:：]\s*(\S.*?)\s*$", line)
+        if m:
+            exit_ = m.group(1)
+    return gate, exit_
+
+
+def gate_todos(gate, exit_, states, stale):
+    """一括のとき、設計工程の出口を通るまで実装を止める。(案内, 実装を止めるか)"""
+    if gate != "一括" or exit_:
+        return [], False
+    left = {}
+    for _, s in states.values():
+        if s not in ("完了", "書かない", "廃止"):
+            left[s] = left.get(s, 0) + 1
+    why = (f"関門の単位が「一括」なので、設計工程の出口を通るまで実装の issue を勧めません（{GATE_FILE}）。"
+           "出口の条件は harness/quality.md の「設計工程の出口」")
+    if not states or left or stale:
+        shown = "・".join([f"{s} {n} 件" for s, n in sorted(left.items())] + ([f"転記待ち {len(stale)} 件"] if stale else []))
+        return [Todo(79, "社員", "設計工程の出口まで" + (f"：{shown}" if shown else "：設計書がまだありません"), why,
+                     "上の案内（（案）を確かめる・必須の見出しを埋める・転記する）を進める。業務の決定の issue（【業務の決定】）も"
+                     "すべて閉じる。全部そろうと「設計工程の出口を判定して記録する」に変わる")], True
+    return [Todo(79, "案件リーダー", "設計工程の出口を判定して記録する",
+                 "書類はすべて完了し、転記も済んでいます。" + why,
+                 "harness/quality.md の「設計工程の出口」の条件（業務の決定の issue がすべて閉じている・止める種別の点検結果がない・"
+                 "転記の PR を確かめた・人のレビュー指摘密度・業務の担当者の承認）を確かめ、"
+                 f"{GATE_FILE} の「出口:」に日付と承認した人を書いて PR を出す。マージすると実装の issue を案内する")], True
+
+
 def local_state(busy=None, busy_prs=None):
     """busy: 開いている PR で書いている最中の書類 {書類実体ID: 表示}（--local では空）"""
     busy = busy or {}
@@ -356,6 +398,12 @@ def local_state(busy=None, busy_prs=None):
     # 完了条件・テスト仕様がまだ1行もない要件（未決だけ）は、実装の issue を勧めない
     # （案）の未決が残る機能（土台のあと）は、仕上げるまで実装の issue を勧めない（決まるたびに作り直しになる）
     waiting = report.undecided_reqs(ROOT) | report.proposal_reqs(ROOT)
+    # 関門の単位が一括なら、設計工程の出口を通るまで実装の issue を勧めない
+    gate, exit_ = design_gate(ROOT)
+    more, hold = gate_todos(gate, exit_, states, stale)
+    todos += more
+    if hold:
+        waiting = set(reqs)
     facts.update(reqs=reqs, untested=sorted(r for r in reqs if r not in refs and r not in waiting),
                  docs=states, done=sum(1 for _, s in states.values() if s == "完了"),
                  proposed=sum(1 for _, s in states.values() if s == "（案）あり"))
