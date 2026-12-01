@@ -43,3 +43,6 @@
 /harness/tazuna-paths.txt           @your-org/standards-team
 /harness/tazuna-version             @your-org/project-lead @your-org/standards-team
 /docs/design/                        @your-org/business-team
+
+# --- 設計工程の出口（案件リーダーと社員がそろって承認する）---
+/harness/design-gate.txt            @your-org/project-lead @your-org/business-team

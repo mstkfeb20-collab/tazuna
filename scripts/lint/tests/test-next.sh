@@ -7,6 +7,8 @@ w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
 check() { if grep -qF -- "$2" <<<"$3"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "NG: $1（「$2」がない）"; echo "$3" | sed 's/^/    /'; fi; }
 run() { TAZUNA_ROOT="$w" python3 "$PY" "$@" 2>&1; }
 mkdir -p "$w/docs/design" "$w/docs/requirements" "$w/src/test"
+# 関門の単位は「機能ごと」で試す（一括の関門は下で別に試す）
+mkdir -p "$w/harness" && printf '関門: 機能ごと\n' > "$w/harness/design-gate.txt"
 
 python3 "$SNAP" "$w/docs/design/ID設計.md"
 # 案件のリポジトリでは機能一覧が書いてあるので、空にしてから始める
@@ -49,6 +51,27 @@ no "（案）の未決が残る要件（土台のあと）は、実装の issue 
 printf '## REQ-22001 予約取消\n\n- 完了条件:\n  - 取り消せる\n' > "$w/docs/requirements/S-22-001_予約取消.md"
 out=$(run --local)
 check "テストのない要件は、issue を作る" "**REQ-22001 を実装する issue を作る**" "$out"
+# 関門の単位が一括なら、設計工程の出口を通るまで実装の issue を勧めない
+printf '関門: 一括\n出口:\n' > "$w/harness/design-gate.txt"
+out=$(run --local)
+no "一括では、出口の前は実装の issue を勧めない" "REQ-22001 を実装する issue を作る" "$out"
+check "一括では、出口までの残りを出す" "**設計工程の出口まで" "$out"
+printf '関門: 一括\n出口: 2026-12-20 承認 山田\n' > "$w/harness/design-gate.txt"
+check "出口を記録したら、実装の issue を勧める" "**REQ-22001 を実装する issue を作る**" "$(run --local)"
+rm "$w/harness/design-gate.txt"
+no "ファイルがなければ一括（出口の前は実装を勧めない）" "REQ-22001 を実装する issue を作る" "$(run --local)"
+printf '関門: 機能ごと\n' > "$w/harness/design-gate.txt"
+out=$(cd "$ROOT/scripts/report" && python3 -c "
+import next
+t, hold = next.gate_todos('一括', '', {'S-11-001': ('方式設計書', '完了'), 'S-22-001': ('予約取消', '書かない')}, [])
+print(hold, t[0].what)
+t, hold = next.gate_todos('一括', '', {'S-11-001': ('方式設計書', '（案）あり')}, ['S-11-001'])
+print(hold, t[0].what)
+print(next.gate_todos('機能ごと', '', {'S-11-001': ('方式設計書', '（案）あり')}, []))" 2>&1)
+check "全部そろったら、出口の判定と記録を案内する" "True 設計工程の出口を判定して記録する" "$out"
+check "残りは状態ごとの件数と転記待ちで出す" "True 設計工程の出口まで：（案）あり 1 件・転記待ち 1 件" "$out"
+check "機能ごとでは関門を置かない" "([], False)" "$out"
+
 out=$(run --issue REQ-22001)
 check "issue の下書きに対象要件の行" "対象要件: REQ-22001" "$out"
 check "issue の下書きに要件のファイル" '`docs/requirements/S-22-001_予約取消.md`（完了条件' "$out"
@@ -113,7 +136,8 @@ check "割り当て済みの実装の誤りは何も出さない" "[]" "$out"
 
 # 単体テストまで終わったら、結合テストへの引き渡しを出す
 w2=$(mktemp -d); trap 'rm -rf "$w" "$w2"' EXIT
-mkdir -p "$w2/docs/design" "$w2/docs/requirements" "$w2/src/test"
+mkdir -p "$w2/docs/design" "$w2/docs/requirements" "$w2/src/test" "$w2/harness"
+printf '関門: 一括\n出口: 2026-12-20 承認 山田\n' > "$w2/harness/design-gate.txt"   # 設計工程の出口を通ったあと
 python3 "$SNAP" "$w2/docs/design/ID設計.md"
 python3 - "$w2/docs/design" "$ROOT" <<'PY'
 import os, sys
