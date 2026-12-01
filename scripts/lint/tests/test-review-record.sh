@@ -11,7 +11,10 @@ ng() { fail=$((fail + 1)); echo "NG: $1"; }
 w=$(mktemp -d); mkdir -p "$w/docs/design" "$w/docs/review"
 python3 "$SNAP" "$w/docs/design/ID設計.md" "S-22-001|予約登録|"
 printf '# S-22-001 処理設計書：予約登録\n\n## D-03002 相関チェック\n\n- [1] 大人人数と子供人数の合計が1人以上であること\n' > "$w/docs/design/S-22-001_予約登録.md"
-rec="$w/docs/review/設計書の点検.tsv"
+rec="$w/docs/review/設計書の点検.tsv"; tech="$w/docs/review/技術の点検.tsv"
+printf '種別\t根拠の行ID\t指摘\t扱い\n' > "$tech"
+# 整合と技術の両方に今の指紋を付ける
+st() { TAZUNA_ROOT="$w" python3 "$PY" stamp >/dev/null; TAZUNA_ROOT="$w" python3 "$PY" stamp --kind 技術 >/dev/null; }
 # check <期待 ok|ng> <名前> [環境変数...]
 check() {
   local want="$1" name="$2"; shift 2
@@ -25,7 +28,7 @@ echo "$out" | grep -q 'WARN  \[COMMON-011\].*点検の記録がありません' 
 check ng "設計書を変えた PR で記録がなければ止める" $PR
 check ok "ドラフトの PR では止めない" $PR TAZUNA_PR_DRAFT=1
 printf '種別\t根拠の行ID\t指摘\t扱い\n食い違い\tS-22-001/D-03002/1\t人数の上限が画面と違う\t\n質問\tS-22-001/D-03002/1\t団体の上限は何人か\t\n' > "$rec"
-TAZUNA_ROOT="$w" python3 "$PY" stamp >/dev/null
+st
 head -1 "$rec" | grep -q '^# 点検した設計書の指紋: [0-9a-f]\{12\}$' && ok || ng "stamp は1行目に指紋を書く"
 check ng "止める種別が残っていれば止める" $PR
 echo "$out" | grep -q '残す: 理由' && echo "$out" | grep -q 'issue: #番号' && ok || ng "直し方（残す・issue）を示す"
@@ -34,12 +37,12 @@ check ok "残す理由と issue があれば通す" $PR
 sed -i 's/1人以上/2人以上/' "$w/docs/design/S-22-001_予約登録.md"
 check ng "点検の後に設計書を変えたら止める" $PR
 echo "$out" | grep -q '点検の後に設計書が変わっています' && ok || ng "設計書が変わったことを伝える"
-TAZUNA_ROOT="$w" python3 "$PY" stamp >/dev/null
+st
 check ok "点検し直して stamp すれば通す" $PR
 [ "$(grep -c '^# 点検した設計書の指紋' "$rec")" = 1 ] && ok || ng "stamp を繰り返しても指紋の行は1つ"
 # 業務承認が要の見出しに「（案）」が残っていたら止める
 printf -- '- [2] （案）大人人数は9人まで\n' >> "$w/docs/design/S-22-001_予約登録.md"
-TAZUNA_ROOT="$w" python3 "$PY" stamp >/dev/null
+st
 check ng "業務承認が要の見出しに（案）が残っていれば止める" $PR
 echo "$out" | grep -q 'S-22-001/D-03002/2（相関チェック）（案）大人人数は9人まで' && ok || ng "（案）の行を示す: $out"
 check ok "ドラフトでは（案）が残っていても止めない" $PR TAZUNA_PR_DRAFT=1
@@ -48,8 +51,24 @@ check ok "「設計の段階: 土台」の PR では（案）を止めない" $P
 echo "$out" | grep -q "土台の PR なので" && ok || ng "土台の PR では（案）を警告として伝える"
 check ng "PR テンプレートの説明（コメント）だけでは土台にしない" $PR "TAZUNA_PR_BODY=$(cat "$ROOT/.github/pull_request_template.md")"
 grep -q '設計の段階: 土台' "$ROOT/.github/pull_request_template.md" && ok || ng "PR テンプレートに「設計の段階: 土台」の書き方がある"
-sed -i 's/^- \[2\] （案）/- [2] /' "$w/docs/design/S-22-001_予約登録.md"; TAZUNA_ROOT="$w" python3 "$PY" stamp >/dev/null
+sed -i 's/^- \[2\] （案）/- [2] /' "$w/docs/design/S-22-001_予約登録.md"; st
 check ok "（案）を外せば通す" $PR
+# 技術の点検（base-tech-review）: 記録がない・止める種別（欠陥・容量の不足・未記載）が残るなら止める
+rm "$tech"
+check ng "技術の点検の記録がなければ止める" $PR
+echo "$out" | grep -q '技術の点検の記録がありません' && echo "$out" | grep -q 'stamp --kind 技術' && ok || ng "技術の点検の頼み方を示す: $out"
+printf '種別\t根拠の行ID\t指摘\t扱い\n欠陥\tS-22-001/D-03002/1\t人数の検査が画面だけで、サーバーにない\t\nリスク\tS-22-001/D-03002/1\t上限の桁が小さい\t\n' > "$tech"
+TAZUNA_ROOT="$w" python3 "$PY" stamp --kind 技術 >/dev/null
+head -1 "$tech" | grep -q '^# 点検した設計書の指紋: [0-9a-f]\{12\}$' && ok || ng "stamp --kind 技術 は技術の記録に指紋を書く"
+check ng "技術の点検の欠陥が残っていれば止める" $PR
+echo "$out" | grep -q '技術の点検.tsv' && echo "$out" | grep -q '（欠陥）' && ok || ng "技術の点検の欠陥を示す: $out"
+echo "$out" | grep -q '（リスク）' && ng "リスクは止めない" || ok
+sed -i 's/サーバーにない\t$/サーバーにない\t残す: 共通部品で検査する（S-17 に足す）/' "$tech"
+check ok "技術の点検の欠陥に残す理由があれば通す" $PR
+sed -i 's/2人以上/3人以上/' "$w/docs/design/S-22-001_予約登録.md"
+TAZUNA_ROOT="$w" python3 "$PY" stamp >/dev/null
+check ng "整合だけ点検し直して技術が古ければ止める" $PR
+echo "$out" | grep -q '技術の点検の後に設計書が変わっています' && ok || ng "技術の記録が古いことを伝える: $out"
 rm -rf "$w"
 
 echo "review-record: ${pass} 件成功 / ${fail} 件失敗"
