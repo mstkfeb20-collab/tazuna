@@ -61,14 +61,16 @@ repo-root/
 │  │  ├─ base-navigator/         # 案内役：次に何をするか（入口）
 │  │  ├─ base-task-workflow/     # 調査→実装→検証→PR（型）
 │  │  ├─ base-test-design/       # 要件からテストを作る（型）
-│  │  ├─ base-code-review/       # レビューの観点と記録（型）
+│  │  ├─ base-code-review/       # 実装の AI レビュー（頼まれたときの助言。/base-code-review）と指摘の記録（型）
 │  │  ├─ base-harness-improvement/ # ミスを防ぐ層を決める（型）
 │  │  ├─ base-spec-extraction/   # 既存の設計書から守りたいものを抽出（型）
 │  │  ├─ base-design-check/      # ID 設計書の置き場所と属性の例外を確認（型）
+│  │  ├─ base-tech-review/       # 設計書の技術の点検（型）
 │  │  └─ proj-example-reservation/ # proj スキルの見本
 │  ├─ agents/
 │  │  ├─ design-partner.agent.md # 設計の相棒：ドラフトを一気に書き、人と詰める（型）
-│  │  └─ design-check.agent.md   # 点検役：別の目で設計書を点検して記録する（型）
+│  │  ├─ design-check.agent.md   # 点検役：別の目で設計書の整合を点検して記録する（型）
+│  │  └─ tech-check.agent.md     # 技術の点検役：処理・データ・方式が業務の決定を満たし本番で動くかを点検して記録する（型）
 │  ├─ hooks/
 │  │  ├─ tazuna-guard.json       # Copilot の hooks 設定
 │  │  ├─ deny-commands.txt       # 禁止コマンド
@@ -123,7 +125,7 @@ repo-root/
 | 段階 | すること | 誰が（エージェント） | 承認 |
 | --- | --- | --- | --- |
 | 準備 | `ID設計.xlsx` の「進め方」シートの 1〜5：何を作るか（書類の種類の「状態」と「もと」）と何を書くか（記載項目の「記載」）を決め、機能一覧に外部設計で決まっている範囲を書き、書類一覧を作る（`id_design.py list` → `scaffold`）。上流の入力を `docs/upstream/` に置く | 社員 | 社員 |
-| ① 設計 | 設計書のドラフトを一気に書き、AI が仮に置いた業務の判断（「（案）」）を人が確かめる。点検役が別の目で点検し、人が業務をレビューしてマージ | 設計の相棒 `design-partner`・点検役 `design-check` | 社員 |
+| ① 設計 | 設計書のドラフトを一気に書き、AI が仮に置いた業務の判断（「（案）」）を人が確かめる。点検役が別の目で整合と技術を点検し、人が業務（社員）と技術（案件リーダー）をレビューしてマージ | 設計の相棒 `design-partner`・点検役 `design-check`・技術の点検役 `tech-check` | 社員・案件リーダー |
 | ② 要件を決める | 設計書の変更が入ると CI が転記の PR を出す。機能の横断面を確かめてマージ（CI が動かなければ `transcribe.py`） | CI | 社員 |
 | ③ 実装 | 要件とテスト仕様からテストと実装を書く。PR に `対象要件: REQ-xxx` を書く | 実装（素のエージェント） | 案件リーダー |
 | ④ マージ | Lint とゲート（対象要件のテスト・カバレッジ・ミューテーション・セキュリティ）を通してマージする | CI | — |

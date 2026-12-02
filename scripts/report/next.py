@@ -166,25 +166,25 @@ def bug_todos(issue, num, body, assigned, pr, fixing=""):
 # ---- ローカル ----
 
 def review_todos(prs):
-    """設計書の点検の記録（docs/review/設計書の点検.tsv）から、人のレビューの前に片付けることを出す。
-    prs: 開いている PR（--local では None。このときは手元の記録だけを見る）"""
+    """設計書の点検の記録（整合: docs/review/設計書の点検.tsv、技術: docs/review/技術の点検.tsv）から、
+    人のレビューの前に片付けることを出す。prs: 開いている PR（--local では None。このときは手元の記録だけを見る）"""
     sys.path.insert(0, os.path.join(HERE, "..", "design"))
     import review_record  # noqa: E402
-    rec = review_record.RECORD
     out, blocked = [], set()
 
-    def todo(where, rows, rank=49):
+    def todo(where, rows, k, rank=49):
         q = sum(1 for r in rows if r["種別"] == "質問")
         b = len(rows) - q
         parts = ([f"質問 {q} 件を issue にする"] if q else []) + ([f"止める種別 {b} 件を直すか理由を書く"] if b else [])
         how = []
         if q:
-            how.append("質問の行ごとに、スキル base-design-review の下書きで issue（ラベル「業務の決定」）を作り、記録の「扱い」の列に issue: #番号 と書く")
+            how.append(f"質問の行ごとに、スキル {k['skill']} の下書きで issue（ラベル「業務の決定」）を作り、記録の「扱い」の列に issue: #番号 と書く")
         if b:
-            how.append("止める種別（食い違い・未定義・場合分けの抜け・書式の解釈）は、設計書を直して点検し直すか、直さないなら「扱い」に「残す: 理由」と書く")
+            how.append(f"止める種別（{'・'.join(k['blocking'])}）は、設計書を直して点検し直すか、直さないなら「扱い」に「残す: 理由」と書く"
+                       + ("（技術の判断は案件リーダー）" if k["agent"] == "tech-check" else ""))
         how.append("記録をコミットしてから、ドラフトを外してレビューを頼む（それまで PR の CI は COMMON-011 で止まる）")
-        out.append(Todo(rank, "書き手", f"{where}設計書の点検の{'・'.join(parts)}",
-                        "点検で見つかった業務の決めごとと食い違いを、人のレビューの前に片付けます。ドラフトのままでは CI は警告だけなので、気づかずにレビューへ進みがちです",
+        out.append(Todo(rank, "書き手", f"{where}{k['name']}の{'・'.join(parts)}",
+                        "点検で見つかった決めごとと問題を、人のレビューの前に片付けます。ドラフトのままでは CI は警告だけなので、気づかずにレビューへ進みがちです",
                         "\n".join(how)))
 
     props = review_record.pending_proposals(DESIGN) if catalog.design_files(DESIGN) else []
@@ -203,15 +203,28 @@ def review_todos(prs):
                         "単位は、共通の書類（方式・コード定義・データモデルなど）を先に、そのあと機能ごと（処理・画面・テスト仕様を1本）に、"
                         "ほかの機能から使われる機能から（harness/how-to-develop.md の「土台 → 不足を足す → 仕上げる」）。"
                         "業務として正しければ「（案）」を外す。違えば書き直す。決まっていなければ保留にして質問（issue）にする"))
+    has_design = bool(catalog.design_files(DESIGN))
     if prs is None:
-        fp_, rows = review_record.read_record(os.path.join(ROOT, rec))
-        if fp_ is not None and catalog.design_files(DESIGN) and fp_ != review_record.fingerprint(DESIGN):
-            out.append(Todo(49, "書き手", "設計書を点検し直す",
-                            "点検の記録の後に設計書が変わっています。記録は点検したときの設計書に対するものです",
-                            f"スキル base-design-review で点検し直し、記録（{rec}）を書き直して python3 scripts/design/review_record.py stamp"))
-        left = review_record.open_rows(rows)
-        if left:
-            todo("", left)
+        now = review_record.fingerprint(DESIGN) if has_design else None
+        seen = False
+        for kind, k in review_record.KINDS.items():
+            opt = " --kind 技術" if kind == "技術" else ""
+            fp_, rows = review_record.read_record(os.path.join(ROOT, k["record"]))
+            if fp_ is None:
+                if seen and has_design:  # 整合の点検はしたが、技術の点検がまだ
+                    out.append(Todo(49, "書き手", f"{k['name']}をして記録を付ける",
+                                    "処理・データの持ち方・方式が業務の決定を満たし、本番で動き続けるかを、書き手とは別の目で確かめます",
+                                    f"点検役 {k['agent']} に頼む（別のセッションで）。結果を {k['record']} に保存して python3 scripts/design/review_record.py stamp{opt}"))
+                continue
+            seen = True
+            if has_design and fp_ != now:
+                out.append(Todo(49, "書き手", "設計書を点検し直す" + ("（技術）" if kind == "技術" else ""),
+                                f"{k['name']}の記録の後に設計書が変わっています。記録は点検したときの設計書に対するものです",
+                                f"点検役 {k['agent']}（スキル {k['skill']}）で点検し直し、記録（{k['record']}）を書き直して "
+                                f"python3 scripts/design/review_record.py stamp{opt}"))
+            left = review_record.open_rows(rows, k["blocking"])
+            if left:
+                todo("", left, k)
         return out, blocked
     for p in prs:
         files = p.get("files") or []
@@ -219,19 +232,22 @@ def review_todos(prs):
         if not design:
             continue
         ref = p["ref"]
-        if rec not in files:
-            blocked.add(ref)
-            out.append(Todo(19, "書き手", f"{ref}: 設計書を点検して記録を付ける",
-                            "設計書を変えた PR に、点検の記録がありません。点検が済んでいることが、人のレビューを始める条件です",
-                            f"スキル base-design-review で点検し、結果を {rec} に保存して python3 scripts/design/review_record.py stamp。記録を PR にコミットする"))
-            continue
-        text = changes.read_file(ROOT, rec, p.get("sha", "")) if p.get("sha") else None
-        if text is None:
-            continue
-        left = review_record.open_rows(review_record.parse(text)[1])
-        if left:
-            blocked.add(ref)
-            todo(f"{ref}: ", left, rank=19)
+        for kind, k in review_record.KINDS.items():
+            rec, opt = k["record"], " --kind 技術" if kind == "技術" else ""
+            if rec not in files:
+                blocked.add(ref)
+                out.append(Todo(19, "書き手", f"{ref}: " + ("設計書を点検して記録を付ける" if kind == "整合" else "技術の点検をして記録を付ける"),
+                                f"設計書を変えた PR に、{k['name']}の記録がありません。点検が済んでいることが、人のレビューを始める条件です",
+                                f"点検役 {k['agent']}（スキル {k['skill']}）で点検し、結果を {rec} に保存して "
+                                f"python3 scripts/design/review_record.py stamp{opt}。記録を PR にコミットする"))
+                continue
+            text = changes.read_file(ROOT, rec, p.get("sha", "")) if p.get("sha") else None
+            if text is None:
+                continue
+            left = review_record.open_rows(review_record.parse(text)[1], k["blocking"])
+            if left:
+                blocked.add(ref)
+                todo(f"{ref}: ", left, k, rank=19)
     return out, blocked
 
 
@@ -275,7 +291,7 @@ def gate_todos(gate, exit_, states, stale):
                      "すべて閉じる。全部そろうと「設計工程の出口を判定して記録する」に変わる")], True
     return [Todo(79, "案件リーダー", "設計工程の出口を判定して記録する",
                  "書類はすべて完了し、転記も済んでいます。" + why,
-                 "harness/quality.md の「設計工程の出口」の条件（業務の決定の issue がすべて閉じている・止める種別の点検結果がない・"
+                 "harness/quality.md の「設計工程の出口」の条件（業務の決定の issue がすべて閉じている・止める種別の点検結果（整合・技術）がない・"
                  "転記の PR を確かめた・人のレビュー指摘密度・業務の担当者の承認）を確かめ、"
                  f"{GATE_FILE} の「出口:」に日付と承認した人を書いて PR を出す。マージすると実装の issue を案内する")], True
 

@@ -171,6 +171,17 @@ sed -i 's/団体の上限は何人か\t$/団体の上限は何人か\tissue: #3/
 grep -q '設計書の点検の' <<<"$(run --local)" && { fail=$((fail + 1)); echo "NG: issue と残す理由があれば案内しない"; } || pass=$((pass + 1))
 f=$(ls "$w"/docs/design/S-*.md | head -1); echo "- [99] 足した行" >> "$f"
 check "点検の後に設計書が変われば、点検し直すよう案内する" "**設計書を点検し直す**（書き手）" "$(run --local)"
+# 技術の点検の記録（docs/review/技術の点検.tsv）
+TAZUNA_ROOT="$w" python3 "$ROOT/scripts/design/review_record.py" stamp >/dev/null
+check "整合の点検だけなら、技術の点検を案内する" "**技術の点検をして記録を付ける**（書き手）" "$(run --local)"
+tech="$w/docs/review/技術の点検.tsv"
+printf '種別\t根拠の行ID\t指摘\t扱い\n容量の不足\tS-22-001/D-01002/1\t2 台 × 50 本 > 上限 80 本\t\n試験へ\tS-22-001/D-01002/1\t応答時間は性能試験で\t\n' > "$tech"
+TAZUNA_ROOT="$w" python3 "$ROOT/scripts/design/review_record.py" stamp --kind 技術 >/dev/null
+out=$(run --local)
+check "技術の点検の止める種別を案内する" "**技術の点検の止める種別 1 件を直すか理由を書く**（書き手）" "$out"
+check "技術の判断は案件リーダー" "（技術の判断は案件リーダー）" "$out"
+echo "- [100] また足した行" >> "$f"
+check "技術の点検の後に設計書が変われば、点検し直すよう案内する" "**設計書を点検し直す（技術）**（書き手）" "$(run --local)"
 
 # 設計書の（案）
 f=$(ls "$w"/docs/design/S-22-*.md | head -1)
