@@ -61,10 +61,11 @@ repo-root/
 │  │  ├─ base-navigator/         # 案内役：次に何をするか（入口）
 │  │  ├─ base-task-workflow/     # 調査→実装→検証→PR（型）
 │  │  ├─ base-test-design/       # 要件からテストを作る（型）
-│  │  ├─ base-code-review/       # レビューの観点と記録（型）
+│  │  ├─ base-code-review/       # 実装の AI レビュー（頼まれたときの助言。/base-code-review）と指摘の記録（型）
 │  │  ├─ base-harness-improvement/ # ミスを防ぐ層を決める（型）
 │  │  ├─ base-spec-extraction/   # 既存の設計書から守りたいものを抽出（型）
 │  │  ├─ base-design-check/      # ID 設計書の置き場所と属性の例外を確認（型）
+│  │  ├─ base-tech-review/       # 設計書の技術の点検（型）
 │  │  └─ proj-example-reservation/ # proj スキルの見本
 │  ├─ agents/
 │  │  ├─ design-partner.agent.md # 設計の相棒：ドラフトを一気に書き、人と詰める（型）
