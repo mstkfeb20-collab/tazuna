@@ -14,6 +14,7 @@
   5. 見出しの中の番号が 1 から最大まで欠けていない（欠番は行を消したか振り直した跡）
      --base を付けたとき（CI の PR）: base にあった行IDが消えていない（廃止は消さずに「（廃止）」と書く）
   警告だけ出すこと: 書類の「必須」の記載項目に見出しがない
+  警告だけ出すこと: 行に「は要確認」「未定」「TBD」など、決まっていないことだけが書かれている（（案）か【業務の決定】の issue にする）
 カタログ: 設計書のフォルダの ID設計.md（ID設計.xlsx の書き出し。scripts/design/catalog.py）
 """
 import os
@@ -24,6 +25,8 @@ import sys
 ROOT = os.environ.get("TAZUNA_ROOT") or os.getcwd()
 REF = "docs/design/ID設計.xlsx（書き出しは ID設計.md）"
 errors = 0
+# 決まっていないことを書いただけの行（「保持期間は要確認」など）。「業務データ要確認」のような名前の一部は拾わない
+UNDECIDED = re.compile(r"(?:は|が|を|も|、)要確認|要検討|未定(?!義)|TBD|TODO|後で決める")
 
 
 def error(where, what, why, fix, ref=REF):
@@ -126,6 +129,10 @@ def main():
                       "見出しの中の末尾の次の番号を付けて「- [3] 本文」のように書いてください")
                 continue
             lid = catalog.line_id(inst, under, num)
+            if UNDECIDED.search(text) and not text.lstrip().startswith("（案）"):
+                warn(where, f"[{num}] に決まっていないことが書かれています（{UNDECIDED.search(text).group(0)}）。"
+                     "このままだと（案）としても質問としても数えられず、見落とします。"
+                     "業務の判断なら行の頭に「（案）」を付け、相手と取り決めることなら【業務の決定】の issue にしてください")
             if (under, num) in local:
                 error(where, f"{under} の [{num}] が重複しています（{local[(under, num)]} にもある）",
                       "1つの番号は1つの決定事項だけを指します",
