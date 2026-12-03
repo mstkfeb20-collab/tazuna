@@ -180,7 +180,7 @@ def review_todos(prs):
         if q:
             how.append(f"質問の行ごとに、スキル {k['skill']} の下書きで issue（ラベル「業務の決定」）を作り、記録の「扱い」の列に issue: #番号 と書く")
         if b:
-            how.append(f"止める種別（{'・'.join(k['blocking'])}）は、設計書を直して点検し直すか、直さないなら「扱い」に「残す: 理由」と書く"
+            how.append(f"止める種別（{'・'.join(k['blocking'])}）は、根本の原因で束ねて共通の書類で一度に直し、点検し直す（1回まで）か、直さないなら「扱い」に「残す: 理由」と書く"
                        + ("（技術の判断は案件リーダー）" if k["agent"] == "tech-check" else ""))
         how.append("記録をコミットしてから、ドラフトを外してレビューを頼む（それまで PR の CI は COMMON-011 で止まる）")
         out.append(Todo(rank, "書き手", f"{where}{k['name']}の{'・'.join(parts)}",
@@ -222,7 +222,8 @@ def review_todos(prs):
                 out.append(Todo(49, "書き手", "設計書を点検し直す" + ("（技術）" if kind == "技術" else ""),
                                 f"{k['name']}の記録の後に設計書が変わっています。記録は点検したときの設計書に対するものです",
                                 f"点検役 {k['agent']}（スキル {k['skill']}）で点検し直し、記録（{k['record']}）を書き直して "
-                                f"python3 scripts/design/review_record.py stamp{opt}。頼み方: {ask_checker(k['agent'])}"))
+                                f"python3 scripts/design/review_record.py stamp{opt}。頼み方: {ask_checker(k['agent'])}\n"
+                                "点検し直しは1回まで。2回目でも残る指摘は直しに戻らず、根本の原因で束ねて人に返す（harness/how-to-develop.md の「点検の指摘を直す」）"))
             left = review_record.open_rows(rows, k["blocking"])
             if left:
                 todo("", left, k)
