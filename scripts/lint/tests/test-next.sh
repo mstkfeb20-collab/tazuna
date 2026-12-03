@@ -56,6 +56,7 @@ printf '関門: 一括\n出口:\n' > "$w/harness/design-gate.txt"
 out=$(run --local)
 no "一括では、出口の前は実装の issue を勧めない" "REQ-22001 を実装する issue を作る" "$out"
 check "一括では、出口までの残りを出す" "**設計工程の出口まで" "$out"
+check "一括で出口の前なら、段階は設計" "## 今の段階: 設計（設計工程の出口の前）" "$out"
 printf '関門: 一括\n出口: 2026-12-20 承認 山田\n' > "$w/harness/design-gate.txt"
 check "出口を記録したら、実装の issue を勧める" "**REQ-22001 を実装する issue を作る**" "$(run --local)"
 rm "$w/harness/design-gate.txt"
@@ -71,6 +72,13 @@ print(next.gate_todos('機能ごと', '', {'S-11-001': ('方式設計書', '（�
 check "全部そろったら、出口の判定と記録を案内する" "True 設計工程の出口を判定して記録する" "$out"
 check "残りは状態ごとの件数と転記待ちで出す" "True 設計工程の出口まで：（案）あり 1 件・転記待ち 1 件" "$out"
 check "機能ごとでは関門を置かない" "([], False)" "$out"
+
+# 点検役の頼み方: 設計の PR に @copilot で頼まない（書き手のセッションが点検役を呼ぶと、別の目にならない）
+out=$(cd "$ROOT/scripts/report" && python3 -c "
+import next
+print(next.ask_checker('design-check', 'copilot/x'))" 2>&1)
+check "点検役は新しく頼む（ベースブランチは設計の PR のブランチ）" "エージェントに design-check、ベースブランチに copilot/x（設計の PR のブランチ） を選ぶ" "$out"
+check "設計の PR に @copilot で頼まない" "設計の PR に @copilot とコメントして頼まない" "$out"
 
 out=$(run --issue REQ-22001)
 check "issue の下書きに対象要件の行" "対象要件: REQ-22001" "$out"

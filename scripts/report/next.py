@@ -180,7 +180,7 @@ def review_todos(prs):
         if q:
             how.append(f"質問の行ごとに、スキル {k['skill']} の下書きで issue（ラベル「業務の決定」）を作り、記録の「扱い」の列に issue: #番号 と書く")
         if b:
-            how.append(f"止める種別（{'・'.join(k['blocking'])}）は、設計書を直して点検し直すか、直さないなら「扱い」に「残す: 理由」と書く"
+            how.append(f"止める種別（{'・'.join(k['blocking'])}）は、根本の原因で束ねて共通の書類で一度に直し、点検し直す（1回まで）か、直さないなら「扱い」に「残す: 理由」と書く"
                        + ("（技術の判断は案件リーダー）" if k["agent"] == "tech-check" else ""))
         how.append("記録をコミットしてから、ドラフトを外してレビューを頼む（それまで PR の CI は COMMON-011 で止まる）")
         out.append(Todo(rank, "書き手", f"{where}{k['name']}の{'・'.join(parts)}",
@@ -214,14 +214,16 @@ def review_todos(prs):
                 if seen and has_design:  # 整合の点検はしたが、技術の点検がまだ
                     out.append(Todo(49, "書き手", f"{k['name']}をして記録を付ける",
                                     "処理・データの持ち方・方式が業務の決定を満たし、本番で動き続けるかを、書き手とは別の目で確かめます",
-                                    f"点検役 {k['agent']} に頼む（別のセッションで）。結果を {k['record']} に保存して python3 scripts/design/review_record.py stamp{opt}"))
+                                    f"点検役 {k['agent']} に頼む: {ask_checker(k['agent'])}。"
+                                    f"点検役が結果を {k['record']} に保存して python3 scripts/design/review_record.py stamp{opt} し、コミットする"))
                 continue
             seen = True
             if has_design and fp_ != now:
                 out.append(Todo(49, "書き手", "設計書を点検し直す" + ("（技術）" if kind == "技術" else ""),
                                 f"{k['name']}の記録の後に設計書が変わっています。記録は点検したときの設計書に対するものです",
                                 f"点検役 {k['agent']}（スキル {k['skill']}）で点検し直し、記録（{k['record']}）を書き直して "
-                                f"python3 scripts/design/review_record.py stamp{opt}"))
+                                f"python3 scripts/design/review_record.py stamp{opt}。頼み方: {ask_checker(k['agent'])}\n"
+                                "点検し直しは1回まで。2回目でも残る指摘は直しに戻らず、根本の原因で束ねて人に返す（harness/how-to-develop.md の「点検の指摘を直す」）"))
             left = review_record.open_rows(rows, k["blocking"])
             if left:
                 todo("", left, k)
@@ -239,7 +241,8 @@ def review_todos(prs):
                 out.append(Todo(19, "書き手", f"{ref}: " + ("設計書を点検して記録を付ける" if kind == "整合" else "技術の点検をして記録を付ける"),
                                 f"設計書を変えた PR に、{k['name']}の記録がありません。点検が済んでいることが、人のレビューを始める条件です",
                                 f"点検役 {k['agent']}（スキル {k['skill']}）で点検し、結果を {rec} に保存して "
-                                f"python3 scripts/design/review_record.py stamp{opt}。記録を PR にコミットする"))
+                                f"python3 scripts/design/review_record.py stamp{opt}。記録を PR にコミットする\n"
+                                f"頼み方: {ask_checker(k['agent'], p.get('branch', ''))}"))
                 continue
             text = changes.read_file(ROOT, rec, p.get("sha", "")) if p.get("sha") else None
             if text is None:
@@ -252,6 +255,18 @@ def review_todos(prs):
 
 
 INST_RE_FILE = re.compile(r"^docs/design/(?:.*/)?S-\d{2}-\d{3}.*\.md$")
+
+
+def ask_checker(agent, branch=""):
+    """点検役の頼み方。書き手のセッションから呼ぶと別の目にならないので、新しいセッションで頼む"""
+    on = f"{branch}（設計の PR のブランチ）" if branch else "設計の PR のブランチ"
+    if platform() == "gitlab":
+        return (f"手元の VS Code で {on} を開き、新しいチャットで {agent} を選んで頼む"
+                "（設計の相棒と話したチャットの続きでは頼まない）")
+    return (f"エージェントの画面（Agents）か issue から新しく頼み、エージェントに {agent}、ベースブランチに {on} を選ぶ。"
+            "Copilot が出す記録の PR を、設計の PR のブランチにマージする。"
+            "設計の PR に @copilot とコメントして頼まない（書き手のセッションが点検役を呼ぶことになり、別の目にならない）。"
+            f"手元なら、新しいチャットで {agent} を選ぶ")
 
 
 GATE_FILE = "harness/design-gate.txt"
@@ -391,7 +406,14 @@ def local_state(busy=None, busy_prs=None):
     st = transcribe.status(DESIGN, ROOT)
     stale = sorted(i for i, s in st.items() if s in ("要転記", "未転記"))
     transcribing = [p["ref"] for p in (busy_prs or []) if p.get("ref") and str(p.get("branch", "")).startswith("tazuna/transcribe")]
-    if stale and transcribing:
+    designing = [p["ref"] for p in (busy_prs or []) if p.get("ref") and not str(p.get("branch", "")).startswith("tazuna/transcribe")
+                 and any(INST_RE_FILE.match(f or "") for f in p.get("files") or [])]
+    if stale and transcribing and designing:
+        todos.append(Todo(60, "社員", f"転記の {'、'.join(transcribing)} は、設計の {'、'.join(designing)} が固まってからマージする",
+                          "設計の PR が、まだ設計書を書き換えています。転記を先にマージしても、設計の PR をマージするとまた転記し直しになり、"
+                          "確かめた分がむだになります",
+                          "設計の PR をマージすると、CI が転記の PR を更新する。そのあとで、機能の横断面として要件・テスト仕様に過不足がないかを見てマージする"))
+    elif stale and transcribing:
         todos.append(Todo(40, "社員", f"転記の {'、'.join(transcribing)} を確かめてマージする",
                           "設計書の変更を CI が自動で転記しました: " + "、".join(stale[:8]),
                           "機能の横断面として、要件・テスト仕様に過不足がないかを見てマージする。設計の誤りは設計書を直す（転記の PR は自動で更新される）"))
@@ -420,6 +442,7 @@ def local_state(busy=None, busy_prs=None):
     todos += more
     if hold:
         waiting = set(reqs)
+    facts["design_hold"] = hold
     facts.update(reqs=reqs, untested=sorted(r for r in reqs if r not in refs and r not in waiting),
                  docs=states, done=sum(1 for _, s in states.values() if s == "完了"),
                  proposed=sum(1 for _, s in states.values() if s == "（案）あり"))
@@ -490,7 +513,8 @@ def github_state(facts):
             todos.append(question_todo(f"PR #{n}", n, open_q,
                                        "設計書の穴なら設計書を直して転記し、PR に「@copilot main を取り込んで…」とコメントする。"
                                        "業務で決めることなら決めて設計書に書く"))
-        elif ci and all(r.get("conclusion") == "success" for r in ci[:1]) and f"#{n}" not in facts.get("review_blocked", ()):
+        elif ci and all(r.get("conclusion") == "success" for r in ci[:1]) and f"#{n}" not in facts.get("review_blocked", ()) \
+                and not str((pr.get("head") or {}).get("ref", "")).startswith("tazuna/transcribe"):  # 転記の PR は転記の案内で出す
             todos.append(Todo(20, "社員", f"PR #{n} をレビューしてマージする",
                               "CI が通っています" + ("（Copilot の PR）" if copilot else ""),
                               f"PR #{n} の「tazuna の PR レポート」のコメントで、テスト仕様の行と未対応の作業を確かめる。"
@@ -585,7 +609,8 @@ def gitlab_state(facts):
             todos.append(question_todo(f"MR !{n}", n, open_q,
                                        "設計書の穴なら設計書を直して転記し、MR の作者に取り込んでもらう。"
                                        "業務で決めることなら決めて設計書に書く"))
-        elif pipe == "success" and f"!{n}" not in facts.get("review_blocked", ()):
+        elif pipe == "success" and f"!{n}" not in facts.get("review_blocked", ()) \
+                and not str(one.get("source_branch", "")).startswith("tazuna/transcribe"):  # 転記の MR は転記の案内で出す
             todos.append(Todo(20, "社員", f"MR !{n} をレビューしてマージする",
                               "CI が通っています",
                               f"MR !{n} の「tazuna の PR レポート」のメモで、テスト仕様の行と未対応の作業を確かめる。"
@@ -693,6 +718,8 @@ def main():
         stage = "立ち上げ"
     elif not docs:
         stage = "準備"
+    elif facts.get("design_hold"):
+        stage = "設計（設計工程の出口の前）"
     elif any(t.rank <= 30 for t in todos):
         stage = "実装・レビュー"
     elif any(t.rank in (35, 40) for t in todos):

@@ -177,6 +177,15 @@ out=$(cd "$r" && python3 -c "import sys; sys.path.insert(0, '$ROOT/scripts/desig
 if grep -qF "'RESERVE': ['S-22-001/D-05006/1']" <<<"$out"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "NG: テーブルから CRUD の行を逆引きできる: $out"; fi
 rm -rf "$r"
 
+# 決まっていないことだけを書いた行は警告する（（案）か【業務の決定】の issue にする）。名前の一部の「要確認」は拾わない
+d=$(mktemp -d)
+printf '# S-11-001 方式設計書：方式設計書\n\n## D-06001 トランザクション境界\n\n- [1] 保持期間は要確認。\n- [2] 終了コード 1=業務データ要確認\n- [3] （案）タイムアウトは TBD\n' > "$d/S-11-001_方式設計書.md"
+python3 "$SNAP" "$d/ID設計.md" "S-11-001|方式設計書|"
+out=$(TAZUNA_ROOT="$ROOT" python3 "$PY" "$d" 2>&1)
+if grep -qF "[1] に決まっていないことが書かれています（は要確認）" <<<"$out"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "NG: 要確認だけの行を警告する"; echo "$out" | head -5; fi
+if ! grep -qE "\[(2|3)\] に決まっていないこと" <<<"$out"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "NG: 名前の一部と（案）の行は警告しない"; echo "$out" | grep 決まって; fi
+rm -rf "$d"
+
 # ファイル名: 使えない文字と空白だけを除く（英字の s を消さない。テーブル名 reservation・bank_deposit など）
 out=$(python3 -c "import sys; sys.path.insert(0, '$ROOT/scripts/design'); import catalog; print(catalog.file_name('S-16-004', 'reservation'), catalog.file_name('S-16-009', 'bank_deposit'), catalog.file_name('S-22-001', '予約 登録/取消'))")
 [ "$out" = "S-16-004_reservation.md S-16-009_bank_deposit.md S-22-001_予約登録取消.md" ] && { pass=$((pass + 1)); } || { fail=$((fail + 1)); echo "NG: ファイル名から使えない文字と空白だけを除く: $out"; }
