@@ -10,7 +10,7 @@
 点検はレビューではない。書き手が人のレビューの前に使う道具で、件数は品質の指標にしない。
 ここで確かめるのは「人のレビューを始めてよいか」（レビュー開始条件）だけ:
   - 記録（整合: docs/review/設計書の点検.tsv、技術: docs/review/技術の点検.tsv）が今の設計書に対するものである（指紋が一致する）
-  - 止める種別（整合: 食い違い・未定義・場合分けの抜け・書式の解釈、技術: 欠陥・容量の不足・未記載）の行は、
+  - 止める種別（整合: 食い違い・未定義・場合分けの抜け・書式の解釈・業務の混入、技術: 欠陥・容量の不足・未記載）の行は、
     直して点検し直すか、「扱い」に次のどちらかがある（「残す: 理由」は「受け入れる」として読む。以前の書き方）
       受け入れる: 理由（決めた人・日付）            … やらないと決めて閉じる
       後で決める: #issue（関門）                   … 本当に後回し。関門は 設計工程の出口・実装の前・結合試験の前 のどれか
@@ -45,7 +45,7 @@ BEGIN = "# 点検を始めた設計書の指紋: "
 GATES = ("設計工程の出口", "実装の前", "結合試験の前")
 DEFER_RE = re.compile(r"^後で決める[:：].*?#(\d+).*?(" + "|".join(GATES) + ")")
 COLUMNS = ["種別", "根拠の行ID", "指摘", "扱い"]
-BLOCKING = ("食い違い", "未定義", "場合分けの抜け", "書式の解釈")
+BLOCKING = ("食い違い", "未定義", "場合分けの抜け", "書式の解釈", "業務の混入")
 REF = ".github/skills/base-design-review/SKILL.md"
 
 # 点検の種類。整合（書類どうしの噛み合い）と技術（処理・データ・方式が業務の決定を満たし、本番で動き続けるか）
@@ -251,3 +251,16 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+def implemented_lines(design):
+    """業務承認が要の見出しで、AI が「（実装）」と言い切った行。[(行ID, 設計項目, 本文)]。人は抜き取りで確かめる"""
+    cat = catalog.load(design)
+    out = []
+    for inst, name in sorted(catalog.design_files(design).items()):
+        _, lines, _ = catalog.parse_design(open(os.path.join(design, name), encoding="utf-8").read())
+        for _, num, text, under in lines:
+            it = cat.items.get(under) or {}
+            if num is not None and text.startswith(catalog.IMPLEMENTED) and it.get("業務承認") == "要":
+                out.append((catalog.line_id(inst, under, num), it.get("設計項目", ""), text[len(catalog.IMPLEMENTED):].strip()))
+    return out

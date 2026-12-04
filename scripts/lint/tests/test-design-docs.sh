@@ -186,6 +186,17 @@ if grep -qF "[1] に決まっていないことが書かれています（は要
 if ! grep -qE "\[(2|3)\] に決まっていないこと" <<<"$out"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "NG: 名前の一部と（案）の行は警告しない"; echo "$out" | grep 決まって; fi
 rm -rf "$d"
 
+# 業務か技術かの見分け: 不要の見出しの（案）、網に掛かる（実装）の行を警告する。網に掛からない（実装）は黙る
+d=$(mktemp -d); mkdir -p "$d/design" "$d/upstream"
+printf '# 上流\n\n入金の期限は出発日の14日前とする。\n' > "$d/upstream/01_業務.md"
+printf '# S-11-001 方式設計書：方式設計書\n\n## D-06007 ロックの順序\n\n- [1] （案）予約、在庫の順にロックする\n\n## D-06001 トランザクション境界\n\n- [1] （実装）入金の確定は30分以内に終える\n- [2] （実装）1つの要求を1つのトランザクションにする\n- [3] （実装）入金の期限の14日前の判定は同じトランザクションで行う\n' > "$d/design/S-11-001_方式設計書.md"
+python3 "$SNAP" "$d/design/ID設計.md" "S-11-001|方式設計書|"
+out=$(TAZUNA_ROOT="$ROOT" python3 "$PY" "$d/design" 2>&1)
+if grep -qF "[1] は技術と言い切れる見出し（ロックの順序" <<<"$out"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "NG: 不要の見出しの（案）を警告する"; echo "$out" | head -5; fi
+if grep -qE "D-06001.*\[1\].*（実装）|\[1\] は「（実装）」" <<<"$out" && grep -q "30分" <<<"$out"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "NG: 上流にない値の（実装）の行を警告する"; echo "$out" | head -8; fi
+if ! grep -qE "\[(2|3)\] は「（実装）」" <<<"$out"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "NG: 網に掛からない（実装）の行は警告しない"; echo "$out" | grep 実装; fi
+rm -rf "$d"
+
 # ファイル名: 使えない文字と空白だけを除く（英字の s を消さない。テーブル名 reservation・bank_deposit など）
 out=$(python3 -c "import sys; sys.path.insert(0, '$ROOT/scripts/design'); import catalog; print(catalog.file_name('S-16-004', 'reservation'), catalog.file_name('S-16-009', 'bank_deposit'), catalog.file_name('S-22-001', '予約 登録/取消'))")
 [ "$out" = "S-16-004_reservation.md S-16-009_bank_deposit.md S-22-001_予約登録取消.md" ] && { pass=$((pass + 1)); } || { fail=$((fail + 1)); echo "NG: ファイル名から使えない文字と空白だけを除く: $out"; }

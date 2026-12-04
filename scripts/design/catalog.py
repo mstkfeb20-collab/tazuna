@@ -275,3 +275,21 @@ FILE_NAME_DROP = re.compile(r'[\\/:*?"<>|\s]')  # ファイル名に使えない
 
 def file_name(inst, name):
     return f"{inst}_{FILE_NAME_DROP.sub('', name)}.md"
+
+
+PROPOSAL = "（案）"   # AI が仮に置いた業務の判断。人が確かめたら外す
+IMPLEMENTED = "（実装）"  # 業務承認が要の見出しで、AI が「実装の話」と言い切った行。人は抜き取りで確かめる
+
+
+def is_proposal(text, item):
+    """人が確かめる前の業務の判断か（業務承認が要の見出しで「（案）」で始まる行）。
+    業務承認が不要の見出し（技術と言い切れる見出し）の「（案）」は数えない（付けなくてよい）"""
+    return text.startswith(PROPOSAL) and (item or {}).get("業務承認") == "要"
+
+
+def decided_text(text):
+    """決まったこととして運ぶ本文（業務承認が不要の見出しの「（案）」と、「（実装）」の印を外す）"""
+    for mark in (PROPOSAL, IMPLEMENTED):
+        if text.startswith(mark):
+            return text[len(mark):].strip()
+    return text

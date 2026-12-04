@@ -72,6 +72,16 @@ check ng "PR テンプレートの説明（コメント）だけでは土台に�
 grep -q '設計の段階: 土台' "$ROOT/.github/pull_request_template.md" && ok || ng "PR テンプレートに「設計の段階: 土台」の書き方がある"
 sed -i 's/^- \[2\] （案）/- [2] /' "$w/docs/design/S-22-001_予約登録.md"; st
 check ok "（案）を外せば通す" $PR
+# 「（実装）」の行は止めずに抜き取りの対象として数える。業務の混入は止める種別
+sed -i 's/^- \[2\] 大人人数は9人まで/- [2] （実装）大人人数は9人まで/' "$w/docs/design/S-22-001_予約登録.md"; st
+check ok "（実装）の行は（案）として止めない" $PR
+n=$(cd "$ROOT/scripts/design" && python3 -c "import review_record; print(review_record.implemented_lines('$w/docs/design'))")
+[ "$n" = "[('S-22-001/D-03002/2', '相関チェック', '大人人数は9人まで')]" ] && ok || ng "（実装）の行を数える: $n"
+cp "$rec" "$w/rec.bak"
+printf '業務の混入\tS-22-001/D-03002/2\t上限の人数を変えると受け付ける団体が変わる\t\n' >> "$rec"; st
+check ng "業務の混入が残っていれば止める" $PR
+cp "$w/rec.bak" "$rec"; sed -i 's/^- \[2\] （実装）/- [2] /' "$w/docs/design/S-22-001_予約登録.md"; st
+check ok "業務の混入を片付ければ通す" $PR
 # 技術の点検（base-tech-review）: 記録がない・止める種別（欠陥・容量の不足・未記載）が残るなら止める
 rm "$tech"
 check ng "技術の点検の記録がなければ止める" $PR

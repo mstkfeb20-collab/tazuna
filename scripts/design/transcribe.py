@@ -21,7 +21,8 @@
   設計・Lint・実行検証・hooks・テスト（業務承認=不要）・人のための設計 → docs/tasks/<処理設計書 or 書類>.md（作業一覧）
   機械で守る項目で業務承認=要の根拠    → 機能別: 要件ファイルの「型・Lint で守る決まり」 / 共通: 候補ファイル
   機能別の書類で、必須の見出しが空のもの → 要件ファイルの「未決」（決まるまで実装しない。決めて書かないなら「該当なし（理由）」）
-  「（案）」で始まる行（AI が仮に置いた判断で、人がまだ確かめていない） → 決定としては運ばない。機能別の書類なら要件ファイルの「未決」に案として載せる
+  「（案）」で始まる行（AI が仮に置いた判断で、人がまだ確かめていない） で、業務承認が要の見出しにあるもの → 決定としては運ばない。機能別の書類なら要件ファイルの「未決」に案として載せる
+  業務承認が不要の見出し（技術と言い切れる見出し）の「（案）」と、「（実装）」で始まる行（AI が実装の都合と言い切った行） → 印を外して決定として運ぶ
   ひな形のまま（行も「該当なし」もない）の書類 → 転記しない。機能別の書類は、同じ機能の書類がすべてひな形のままのときだけ転記しない
     （書き始めていない機能を「未決だらけの要件」にしない。1枚でも書き始めたら、ひな形のままの書類も「未決」として載せる）
 """
@@ -51,8 +52,9 @@ def read_lines(path, inst, cat):
     _, lines, _, attach, _ = catalog.scan_design(open(path, encoding="utf-8").read())
     out = []
     for n, num, text, under in lines:
-        if under not in cat.items or num is None or text.startswith("（廃止）") or text.startswith(PROPOSAL):
+        if under not in cat.items or num is None or text.startswith("（廃止）") or catalog.is_proposal(text, cat.items[under]):
             continue
+        text = catalog.decided_text(text)  # 技術の見出しの「（案）」・「（実装）」の印は外して、決まったこととして運ぶ
         lid = catalog.line_id(inst, under, num)
         x = {k: cat.items[under][k] for k in KEYS}
         o = OVER_RE.search(text)
@@ -70,10 +72,11 @@ PROPOSAL = "（案）"
 
 
 def proposals(path, inst, cat):
-    """「（案）」の行（AI が仮に置き、人がまだ確かめていない判断）。[(行ID, 設計項目, 本文)]。人が確かめたら「（案）」を外す"""
+    """「（案）」の行（業務承認が要の見出しで、AI が仮に置き、人がまだ確かめていない判断）。[(行ID, 設計項目, 本文)]。人が確かめたら「（案）」を外す。
+    業務承認が不要の見出し（技術と言い切れる見出し）の「（案）」は数えず、決まったこととして運ぶ（CI・案内役の数え方とそろえる）"""
     _, lines, _ = catalog.parse_design(open(path, encoding="utf-8").read())
     return [(catalog.line_id(inst, under, num), cat.items.get(under, {}).get("設計項目", ""), text[len(PROPOSAL):].strip())
-            for _, num, text, under in lines if num is not None and under in cat.items and text.startswith(PROPOSAL)]
+            for _, num, text, under in lines if num is not None and under in cat.items and catalog.is_proposal(text, cat.items[under])]
 
 
 def undecided(path, doc, cat):
