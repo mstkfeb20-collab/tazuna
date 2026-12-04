@@ -1,0 +1,304 @@
+"""設計書の担当（ID設計.xlsx の書類一覧の「書く人」「確認する人」）を使う。
+
+    python3 scripts/design/owners.py codeowners            # CODEOWNERS の「設計書の担当」の区画を作り直す
+    python3 scripts/design/owners.py codeowners --check    # 区画が書類一覧と食い違っていないか（Lint から呼ぶ）
+    python3 scripts/design/owners.py proposals             # （案）を確認する人ごとにまとめて表示する（何も変えない）
+    python3 scripts/design/owners.py proposals --apply [--due 2026-12-20]
+                                                           # 確認する人ごとに「【業務の確認】」の issue を作る・更新する
+    python3 scripts/design/owners.py status                # 担当ごとの（案）の残りと期限切れ（案内役も使う）
+
+担当はアカウント（@yamada）で書く。複数なら「、」で区切る。空なら担当なし（CODEOWNERS は既定のまま、
+（案）は「未割り当て」にまとめる）。
+
+CODEOWNERS: .github/CODEOWNERS・.gitlab/CODEOWNERS のうちあるものの末尾に、区画（MARK_BEGIN〜MARK_END）として
+「/docs/design/<書類実体ID>_*  @書く人 @確認する人」を書く。後に書いた行が優先されるので、区画は最後に置く。
+GitLab の Code Owners は Premium 以上。無料版ではファイルは読まれないので、PR レポート（MR のコメント）が
+変わった書類の担当を名指しする（report.py）。
+
+（案）の割り当て: 行は、その書類の「確認する人」に回す。行の中にほかの書類の行ID（S-xx-xxx/D-xxxxx/n）があり、
+その書類に確認する人がいれば、最初に出てくるものに回す（共通の書類の（案）を、その業務の担当に回すため）。
+issue は確認する人1人に1本（本文の印 tazuna:proposals @アカウント で見つける）。作り直すときは、回答済みのチェック（[x]）を残し、
+（案）が外れた行は消す。行がなくなった issue は閉じる。期限は GitHub ではマイルストーン「業務の確認 <日付>」、
+GitLab では issue の期限（due_date）に入れる。
+"""
+import argparse
+import datetime
+import json
+import os
+import re
+import subprocess
+import sys
+import urllib.parse
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.environ.get("TAZUNA_ROOT") or os.path.abspath(os.path.join(HERE, "..", ".."))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "..", "report"))
+import catalog  # noqa: E402
+import review_record  # noqa: E402
+
+DESIGN = os.path.join(ROOT, "docs", "design")
+MARK_BEGIN = "# --- 設計書の担当（ID設計.xlsx の書類一覧から owners.py codeowners が作る。手で直さない）---"
+MARK_END = "# --- 設計書の担当ここまで ---"
+TITLE = "【業務の確認】{who} の（案）"
+MARK = "<!-- tazuna:proposals {who} -->"
+NOBODY = "未割り当て"
+REF = re.compile(r"(S-\d{2}-\d{3})/D-\d{5}/\d+")
+ITEM = re.compile(r"^- \[([ xX])\] `([^`]+)`")
+
+
+def owners(design=DESIGN):
+    """{書類実体ID: (書く人のリスト, 確認する人のリスト)}"""
+    cat = catalog.load(design)
+    return {inst: (catalog.accounts(r.get("書く人")), catalog.accounts(r.get("確認する人")))
+            for inst, r in cat.instances.items() if r.get("作成") == "書く"}
+
+
+# ---------------------------------------------------------------- CODEOWNERS
+
+def codeowners_block(design=DESIGN):
+    lines = []
+    for inst, (writers, checkers) in sorted(owners(design).items()):
+        who = list(dict.fromkeys(writers + checkers))
+        if who:
+            lines.append(f"/docs/design/{inst}_*".ljust(36) + " " + " ".join(who))
+    if not lines:
+        return ""
+    return "\n".join([MARK_BEGIN, *lines, MARK_END]) + "\n"
+
+
+def codeowners_files(root=ROOT):
+    return [p for p in (os.path.join(root, ".github", "CODEOWNERS"), os.path.join(root, ".gitlab", "CODEOWNERS"))
+            if os.path.exists(p)]
+
+
+def merged(text, block):
+    pat = re.compile(re.escape(MARK_BEGIN) + r".*?" + re.escape(MARK_END) + r"\n?", re.S)
+    if not block and not pat.search(text):
+        return text  # 担当がなく区画もなければ触らない（取り込んだだけの案件の CODEOWNERS を変えない）
+    text = pat.sub("", text).rstrip("\n") + "\n"
+    return text + ("\n" + block if block else "")
+
+
+def cmd_codeowners(check=False, root=ROOT, design=DESIGN):
+    block = codeowners_block(design)
+    bad = []
+    for p in codeowners_files(root):
+        cur = open(p, encoding="utf-8").read()
+        new = merged(cur, block)
+        if cur != new:
+            if check:
+                bad.append(p)
+            else:
+                with open(p, "w", encoding="utf-8") as fp:
+                    fp.write(new)
+                print("作り直しました:", os.path.relpath(p, root))
+    for p in bad:
+        print(f"ERROR [COMMON-009] {os.path.relpath(p, root)}\n  内容: CODEOWNERS の設計書の担当が、ID設計.xlsx の書類一覧と食い違っています\n"
+              "  理由: 書類の担当にレビューの依頼が届かなくなります\n"
+              "  修正: python3 scripts/design/owners.py codeowners を実行して、CODEOWNERS も一緒にコミットしてください\n"
+              "  参照: scripts/design/owners.py", file=sys.stderr)
+    return 1 if bad else 0
+
+
+# ---------------------------------------------------------------- （案）の割り当て
+
+def assign(props, own):
+    """[(行ID, 設計項目, 本文)] → {確認する人: [(行ID, 設計項目, 本文)]}"""
+    out = {}
+    for lid, item, text in props:
+        inst = lid.split("/")[0]
+        who = (own.get(inst) or ([], []))[1]
+        for ref in REF.findall(text):
+            if ref != inst and (own.get(ref) or ([], []))[1]:
+                who = own[ref][1]
+                break
+        out.setdefault(who[0] if who else NOBODY, []).append((lid, item, text))
+    return out
+
+
+def issue_body(who, rows, checked=(), due=""):
+    out = [MARK.format(who=who), "",
+           f"{who} さん、設計書に AI が仮に置いた業務の判断（（案））があります。業務として正しいか確かめてください。" if who != NOBODY else
+           "確認する人が決まっていない書類の（案）です。ID設計.xlsx の書類一覧で「確認する人」を決めて、owners.py proposals --apply をやり直してください。",
+           ""]
+    if due:
+        out += [f"期限: {due}", ""]
+    out += ["答え方（このコメント欄に書く。番号は下の一覧の行ID）:",
+            "- 正しければ: `それで: 行ID、行ID…`（まとめて `それで: 全部` でもよい）",
+            "- 直すなら: `直す: 行ID 正しい内容`",
+            "- 決められないなら: `保留: 行ID 理由`（相手と取り決めることなら【業務の決定】の issue にする）",
+            "答えた行はチェックを付けてください。設計の相棒が設計書に入れると、この一覧から消えます。", ""]
+    doc = None
+    for lid, item, text in rows:
+        inst = lid.split("/")[0]
+        if inst != doc:
+            out += ["", f"### {inst}", ""]
+            doc = inst
+        mark = "x" if lid in checked else " "
+        out.append(f"- [{mark}] `{lid}` {item}: {text}")
+    return "\n".join(out) + "\n"
+
+
+class Hub:
+    """GitHub（gh api）か GitLab（gitlab.py）の issue を読み書きする"""
+
+    def __init__(self, root=ROOT):
+        import changes
+        import gitlab
+        self.gitlab = gitlab
+        self.root = root
+        self.kind = changes.platform(root)
+
+    def _gh(self, path, method="GET", data=None):
+        cmd = ["gh", "api", "-X", method, path]
+        if method == "GET":
+            cmd.insert(2, "--paginate")
+        try:
+            r = subprocess.run(cmd + (["--input", "-"] if data is not None else []), capture_output=True, text=True,
+                               cwd=self.root, timeout=60, input=json.dumps(data) if data is not None else None)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if r.returncode != 0:
+            print(f"  GitHub: {r.stderr.strip()[:200]}", file=sys.stderr)
+            return None
+        text = r.stdout.strip().replace("][", ",")
+        return json.loads(text) if text else []
+
+    def _gl(self, path, method="GET", data=None):
+        return self.gitlab.api(path, method=method, data=data, root=self.root)
+
+    def issues(self):
+        """開いている【業務の確認】の issue → [{num, who, body, due, assignees}]"""
+        out = []
+        if self.kind == "gitlab":
+            got = self._gl("projects/:id/issues?state=opened&per_page=100&search=" + urllib.parse.quote("業務の確認"))
+            for i in got or []:
+                m = re.search(r"tazuna:proposals (\S+) -->", i.get("description") or "")
+                if m:
+                    out.append({"num": i["iid"], "who": m.group(1), "body": i.get("description") or "", "due": i.get("due_date") or ""})
+        else:
+            got = self._gh("repos/{owner}/{repo}/issues?state=open&per_page=100")
+            for i in got or []:
+                m = re.search(r"tazuna:proposals (\S+) -->", i.get("body") or "")
+                if m and "pull_request" not in i:
+                    due = ((i.get("milestone") or {}).get("due_on") or "")[:10]
+                    out.append({"num": i["number"], "who": m.group(1), "body": i.get("body") or "", "due": due})
+        return None if got is None else out
+
+    def milestone(self, due):
+        title = f"業務の確認 {due}"
+        for m in self._gh("repos/{owner}/{repo}/milestones?state=open&per_page=100") or []:
+            if m.get("title") == title:
+                return m["number"]
+        m = self._gh("repos/{owner}/{repo}/milestones", "POST", {"title": title, "due_on": f"{due}T23:59:59Z"})
+        return (m or {}).get("number")
+
+    def save(self, num, who, body, due=""):
+        title = TITLE.format(who=who)
+        login = who.lstrip("@") if who != NOBODY else ""
+        if self.kind == "gitlab":
+            data = {"title": title, "description": body}
+            if login:
+                users = self._gl(f"users?username={login}") or []
+                if users:
+                    data["assignee_ids"] = [users[0]["id"]]
+            if due:
+                data["due_date"] = due
+            got = self._gl(f"projects/:id/issues/{num}" if num else "projects/:id/issues", "PUT" if num else "POST", data)
+            return (got or {}).get("iid")
+        data = {"title": title, "body": body}
+        if login:
+            data["assignees"] = [login]
+        if due:
+            ms = self.milestone(due)
+            if ms:
+                data["milestone"] = ms
+        got = self._gh(f"repos/{{owner}}/{{repo}}/issues/{num}" if num else "repos/{owner}/{repo}/issues",
+                       "PATCH" if num else "POST", data)
+        return (got or {}).get("number")
+
+    def close(self, num):
+        if self.kind == "gitlab":
+            return self._gl(f"projects/:id/issues/{num}", "PUT", {"state_event": "close"})
+        return self._gh(f"repos/{{owner}}/{{repo}}/issues/{num}", "PATCH", {"state": "closed", "state_reason": "completed"})
+
+
+def checked_ids(body):
+    return {m.group(2) for m in (ITEM.match(l) for l in body.splitlines()) if m and m.group(1) in "xX"}
+
+
+def cmd_proposals(apply=False, due="", design=DESIGN, hub=None):
+    props = review_record.pending_proposals(design) if catalog.design_files(design) else []
+    groups = assign(props, owners(design))
+    if not apply:
+        for who, rows in sorted(groups.items()):
+            print(f"{who}: {len(rows)} 行")
+            for lid, item, text in rows[:5]:
+                print(f"  {lid} {item}: {text[:60]}")
+            if len(rows) > 5:
+                print(f"  …ほか {len(rows) - 5} 行")
+        if not groups:
+            print("（案）はありません")
+        return 0
+    hub = hub or Hub()
+    have = hub.issues()
+    if have is None:
+        print("issue を読めません（GitHub は gh にログイン、GitLab は TAZUNA_GITLAB_TOKEN に api のトークン）", file=sys.stderr)
+        return 1
+    by_who = {i["who"]: i for i in have}
+    for who, rows in sorted(groups.items()):
+        old = by_who.pop(who, None)
+        body = issue_body(who, rows, checked_ids(old["body"]) if old else (), due or (old or {}).get("due", ""))
+        if old and old["body"] == body:
+            print(f"{who}: 変わりなし（#{old['num']}、{len(rows)} 行）")
+            continue
+        num = hub.save(old["num"] if old else None, who, body, due)
+        print(f"{who}: {'更新' if old else '作成'} #{num}（{len(rows)} 行）")
+    for who, i in by_who.items():  # （案）がなくなった人
+        hub.close(i["num"])
+        print(f"{who}: （案）がなくなったので #{i['num']} を閉じました")
+    return 0
+
+
+def status(issues, today=None):
+    """[(担当, 残りの行数, 期限, 期限切れか, issue 番号)]"""
+    today = today or datetime.date.today().isoformat()
+    out = []
+    for i in issues:
+        left = sum(1 for l in i["body"].splitlines() if (m := ITEM.match(l)) and m.group(1) == " ")
+        out.append((i["who"], left, i["due"], bool(i["due"]) and i["due"] < today and left > 0, i["num"]))
+    return sorted(out, key=lambda r: (not r[3], -r[1]))
+
+
+def cmd_status(hub=None):
+    hub = hub or Hub()
+    have = hub.issues()
+    if have is None:
+        print("issue を読めません", file=sys.stderr)
+        return 1
+    for who, left, due, late, num in status(have):
+        print(f"{who}: 残り {left} 行" + (f"（期限 {due}{'・期限切れ' if late else ''}）" if due else "") + f" #{num}")
+    if not have:
+        print("【業務の確認】の issue はありません")
+    return 0
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("command", choices=["codeowners", "proposals", "status"])
+    ap.add_argument("--check", action="store_true")
+    ap.add_argument("--apply", action="store_true")
+    ap.add_argument("--due", default="", help="回答の期限（YYYY-MM-DD）")
+    a = ap.parse_args()
+    if a.due and not re.match(r"^\d{4}-\d{2}-\d{2}$", a.due):
+        ap.error("--due は YYYY-MM-DD")
+    if a.command == "codeowners":
+        return cmd_codeowners(a.check)
+    if a.command == "proposals":
+        return cmd_proposals(a.apply, a.due)
+    return cmd_status()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

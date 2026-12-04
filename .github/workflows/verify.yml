@@ -68,6 +68,8 @@ jobs:
         run: bash scripts/lint/tests/test-tazuna-update.sh
       - name: 進み具合（progress）の自己テスト
         run: bash scripts/lint/tests/test-progress.sh
+      - name: 設計書の担当の自己テスト
+        run: bash scripts/lint/tests/test-owners.sh
 
   build:
     name: ビルドとテスト

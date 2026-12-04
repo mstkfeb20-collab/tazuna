@@ -255,6 +255,22 @@ def pr_report(base, body, surefire_dir=None, lint=None, quality_dir=None):
     if not targets:
         out += ["対象要件: なし（要件を実装しない PR）", ""]
 
+    # 変えた設計書の担当（GitLab の無料版では CODEOWNERS が効かないので、ここで名指しする）
+    folder0 = os.path.join(ROOT, "docs", "design")
+    names = [os.path.basename(p) for p in git("diff", "--name-only", f"{base}...HEAD", "--", "docs/design").stdout.splitlines()]
+    insts = sorted({m.group(1) for n in names if (m := re.match(r"(S-\d{2}-\d{3})_", n))})
+    if insts and os.path.isfile(os.path.join(folder0, "ID設計.md")):
+        cat0 = catalog.load(folder0)
+        rows = []
+        for i in insts:
+            r = cat0.instances.get(i) or {}
+            w, c = catalog.accounts(r.get("書く人")), catalog.accounts(r.get("確認する人"))
+            if w or c:
+                rows.append(f"| {i} {r.get('名前', '')} | {' '.join(w) or '—'} | {' '.join(c) or '—'} |")
+        if rows:
+            out += ["### 変えた設計書の担当", "", "書く人はレビュー、確認する人は（案）と業務の正しさを見てください。", "",
+                    "| 書類 | 書く人 | 確認する人 |", "| --- | --- | --- |"] + rows + [""]
+
     # 対象要件ごとのテスト仕様の行
     files = sorted({reqs[t] for t in targets if t in reqs})
     if targets:

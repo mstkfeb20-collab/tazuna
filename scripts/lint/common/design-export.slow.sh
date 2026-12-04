@@ -13,4 +13,5 @@ if ! python3 -c 'import openpyxl' 2>/dev/null; then
   lint_finish
 fi
 TAZUNA_ROOT="$TAZUNA_ROOT" python3 "$TAZUNA_ROOT/scripts/design/id_design.py" export --check || TAZUNA_LINT_ERRORS=1
+TAZUNA_ROOT="$TAZUNA_ROOT" python3 "$TAZUNA_ROOT/scripts/design/owners.py" codeowners --check || TAZUNA_LINT_ERRORS=1
 lint_finish

@@ -26,6 +26,7 @@ import catalog  # noqa: E402
 import gitlab  # noqa: E402
 import changes  # noqa: E402
 import report  # noqa: E402
+import owners  # noqa: E402
 
 ROOT = report.ROOT
 DESIGN = os.path.join(ROOT, "docs", "design")
@@ -203,7 +204,10 @@ def review_todos(prs):
                         f"AI が仮に置いた業務の判断で、人がまだ確かめていません（書類ごとの行数: {shown}）。"
                         "（案）のままの行は決定として転記されず（未決になる）、レビューにも進めません（COMMON-011）。"
                         "（案）の残る機能には、実装の issue を勧めません",
-                        "開いている設計の PR があれば、その PR のコメントで答える（回答: n・保留: n）。"
+                        ("書類一覧に「確認する人」があるので、python3 scripts/design/owners.py proposals --apply [--due YYYY-MM-DD] で、"
+                         "確認する人ごとの【業務の確認】の issue に割り当てる（答えはその issue に書いてもらい、設計の相棒が設計書に入れる）。"
+                         if any(c for _, c in owners.owners(DESIGN).values()) else "")
+                        + "開いている設計の PR があれば、その PR のコメントで答える（回答: n・保留: n）。"
                         "なければ、単位を決めて設計の相棒に「（案）を確かめる PR」を頼む（issue を相棒に割り当てる。手元ならチャット）。"
                         "単位は、共通の書類（方式・コード定義・データモデルなど）を先に、そのあと機能ごと（処理・画面・テスト仕様を1本）に、"
                         "ほかの機能から使われる機能から（harness/how-to-develop.md の「土台 → 不足を足す → 仕上げる」）。"
@@ -667,6 +671,25 @@ def gitlab_state(facts):
     return todos, gfacts
 
 
+def owner_todos(gfacts):
+    """【業務の確認】の issue（owners.py proposals --apply が作る）の、担当ごとの残りと期限切れ"""
+    have = owners.Hub(ROOT).issues()
+    rows = owners.status(have or [])
+    gfacts["owners"] = [r for r in rows if r[1]]
+    out = []
+    for who, left, due, late, num in rows:
+        if late:
+            out.append(Todo(15, "社員", f"{who} の業務の確認が期限（{due}）を過ぎている（残り {left} 行・#{num}）",
+                            "（案）の答えが来ないと、その書類は転記もレビューも進みません",
+                            f"{who} さんに #{num} で答えてもらう。難しければ期限を延ばすか、ID設計.xlsx の書類一覧で確認する人を替えて "
+                            "owners.py proposals --apply をやり直す"))
+        elif not left:
+            out.append(Todo(25, "設計の相棒", f"#{num}（{who}）の答えを設計書に入れる",
+                            "答えがそろっています（全部の行にチェックが付いた）",
+                            f"設計の相棒に「#{num} の答えのとおり設計書を直して」と頼む。入れ終わったら owners.py proposals --apply で issue を閉じる"))
+    return out
+
+
 def issue_draft(req):
     reqs, specs = report.requirements(ROOT)
     if req not in reqs:
@@ -733,6 +756,8 @@ def main():
         todos += t2
     else:
         gfacts["unlinked"] = facts.get("untested", [])  # GitHub・GitLab を見ないので、テストのない要件をすべて挙げる
+    if not a.local:
+        todos += owner_todos(gfacts)
     for r in gfacts.get("unlinked", []):
         todos.append(Todo(35, "社員", f"{r} を実装する issue を作る",
                           "要件は決まっているのに、テストも開いている issue もありません",
@@ -768,6 +793,9 @@ def main():
     if "prs" in gfacts:
         pr = "MR" if platform() == "gitlab" else "PR"
         out.append(f"- 開いている {pr} {gfacts['prs']} 件・issue {gfacts['issues']} 件")
+    if gfacts.get("owners"):
+        out.append("- 業務の確認（担当ごとの残り）: " + "、".join(
+            f"{who} {left} 行" + ("（期限切れ）" if late else "") for who, left, _, late, _ in gfacts["owners"]))
     if "github" in gfacts:
         out.append(f"- GitHub: {gfacts['github']}")
     if "gitlab" in gfacts:
