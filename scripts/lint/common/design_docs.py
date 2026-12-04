@@ -15,8 +15,12 @@
      --base を付けたとき（CI の PR）: base にあった行IDが消えていない（廃止は消さずに「（廃止）」と書く）
   警告だけ出すこと: 書類の「必須」の記載項目に見出しがない
   警告だけ出すこと: 行に「は要確認」「未定」「未決」「TBD」など、決まっていないことだけが書かれている（（案）か【業務の決定】の issue にする）
+  警告だけ出すこと: 技術と言い切れる見出し（業務承認=不要）に「（案）」が付いている（付けなくてよい）
+  警告だけ出すこと: 「（実装）」と言い切った行が、業務の判断の網（scripts/design/business_net.py）に掛かる
+  （技術と言い切れる見出しの行が網に掛かったものは、数が多く人には読み切れないので、点検の材料（review_pack.py）に出して点検役が判断する）
 カタログ: 設計書のフォルダの ID設計.md（ID設計.xlsx の書き出し。scripts/design/catalog.py）
 """
+import glob
 import os
 import re
 import subprocess
@@ -25,6 +29,7 @@ import sys
 ROOT = os.environ.get("TAZUNA_ROOT") or os.getcwd()
 REF = "docs/design/ID設計.xlsx（書き出しは ID設計.md）"
 errors = 0
+upstream = None  # 上流の本文（業務の判断の網が使う）。docs/upstream がなければ網の値の判定はしない
 # 決まっていないことを書いただけの行（「保持期間は要確認」など）。「業務データ要確認」のような名前の一部は拾わない
 UNDECIDED = re.compile(r"(?:は|が|を|も|、)要確認|要検討|未定(?!義)|未決(?!定)|TBD|TODO|後で決める")
 
@@ -42,6 +47,7 @@ def warn(where, what):
 FILE_RE = re.compile(r"^(S-\d{2})-(\d{3})_.+\.md$")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "design"))
 import catalog  # noqa: E402
+import business_net  # noqa: E402
 
 
 def main():
@@ -55,6 +61,9 @@ def main():
     if not os.path.isdir(folder):
         return 0  # ID 設計書を置いていない案件では何もしない
     cat = catalog.load(folder)
+    up_dir = os.path.join(os.path.dirname(os.path.abspath(folder)), "upstream")  # docs/design の隣の docs/upstream
+    global upstream
+    upstream = business_net.norm("".join(open(p, encoding="utf-8").read() for p in sorted(glob.glob(os.path.join(up_dir, "*.md"))))) if os.path.isdir(up_dir) else None
     if cat is None:
         if catalog.design_files(folder):
             error(os.path.relpath(os.path.join(folder, catalog.SNAPSHOT), ROOT), "ID設計.md（ID設計.xlsx の書き出し）がありません",
@@ -129,6 +138,15 @@ def main():
                       "見出しの中の末尾の次の番号を付けて「- [3] 本文」のように書いてください")
                 continue
             lid = catalog.line_id(inst, under, num)
+            it = cat.items.get(under) or {}
+            if text.startswith(catalog.PROPOSAL) and it.get("業務承認") != "要":
+                warn(where, f"[{num}] は技術と言い切れる見出し（{it.get('設計項目', '')}。業務承認=不要）なのに「（案）」が付いています。"
+                     "この見出しは AI が決めてよいので、「（案）」を外してください（付けても人には回らず、決まったこととして転記されます）")
+            elif text.startswith(catalog.IMPLEMENTED) and it.get("業務承認") == "要":
+                why = business_net.hits(text, upstream) if upstream is not None else ""
+                if why:
+                    warn(where, f"[{num}] は「（実装）」と言い切っていますが、業務の判断の網に掛かりました（{why}）。"
+                         "変えたときに業務の結果（見えるもの・お金・期限・範囲・人の作業）が変わるなら、「（案）」にして人に回してください")
             if UNDECIDED.search(text) and not text.lstrip().startswith("（案）"):
                 warn(where, f"[{num}] に決まっていないことが書かれています（{UNDECIDED.search(text).group(0)}）。"
                      "このままだと（案）としても質問としても数えられず、見落とします。"

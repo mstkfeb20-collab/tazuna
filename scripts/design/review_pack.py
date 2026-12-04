@@ -6,6 +6,8 @@
   1. 同じ設計項目の行が2つ以上の書類にあるもの（食い違い・重複・置き場所を見る入口）
   2. 定義の一覧（ロール・区分値・メッセージ・用語・テーブルと列）。設計書で使っているのに定義がないものを見る
   3. 機能ごとの決定の行とテスト仕様の行。テスト仕様が触れていない決定を見る
+  4. 業務の判断の網（business_net.py）に掛かった行。技術と言い切れる見出しの行と「（実装）」の行のうち、
+     上流にない値や、人・見えるものに触れるもの。業務の判断が混じっていないかを「変えてみる」で見る
 """
 import argparse
 import glob
@@ -14,6 +16,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import business_net  # noqa: E402
 import catalog  # noqa: E402
 
 # 定義を書く設計項目（ID設計.xlsx の設計項目の番号。番号は付け直さないので固定してよい）
@@ -130,6 +133,24 @@ def main():
         if not specs:
             out.append("- （この機能のテスト仕様の書類がない）")
         out.append("")
+    up = business_net.upstream_text(a.root)
+    out += ["## 4. 業務の判断の網に掛かった行", "",
+            "技術と言い切れる見出し（業務承認=不要）の行と、AI が「（実装）」と言い切った行のうち、上流にない値や人・見えるものに触れるもの。"
+            "網は候補で、多くは技術のまま正しい。値や選択を変えてみて、業務の結果（見えるもの・お金・期限・範囲・人の作業）が変わる行だけを"
+            "種別「業務の混入」で指摘する（base-design-review）。", ""]
+    n = 0
+    for inst in sorted(lines):
+        for lid, u, t, _ in lines[inst]:
+            it = cat.items.get(u) or {}
+            marked = t.startswith(catalog.IMPLEMENTED) and it.get("業務承認") == "要"
+            if it.get("業務承認") != "要" or marked:
+                why = business_net.hits(t, up)
+                if why:
+                    n += 1
+                    out.append(f"- {lid}（{it.get('設計項目', '')}{'・（実装）' if marked else ''}）{why}: {t}")
+    if not n:
+        out.append("- なし")
+    out.append("")
     sys.stdout.write("\n".join(out))
 
 

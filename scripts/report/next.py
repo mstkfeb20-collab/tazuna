@@ -208,6 +208,15 @@ def review_todos(prs):
                         "単位は、共通の書類（方式・コード定義・データモデルなど）を先に、そのあと機能ごと（処理・画面・テスト仕様を1本）に、"
                         "ほかの機能から使われる機能から（harness/how-to-develop.md の「土台 → 不足を足す → 仕上げる」）。"
                         "業務として正しければ「（案）」を外す。違えば書き直す。決まっていなければ保留にして質問（issue）にする"))
+    impl = review_record.implemented_lines(DESIGN) if catalog.design_files(DESIGN) else []
+    if impl:
+        sample = "、".join(lid for lid, _, _ in impl[:5]) + ("…" if len(impl) > 5 else "")
+        out.append(Todo(49, "社員", f"「（実装）」と言い切った {len(impl)} 行を抜き取りで確かめる",
+                        "業務の判断が要る見出しの中で、相棒が「変えても業務の結果は変わらない」と言い切った行です（例: " + sample + "）。"
+                        "（実装）の行は人に確かめないまま決定として転記されます",
+                        "数行を選んで、値や選択を変えたときにお客様・社内の人・お金・期限・範囲・人の作業が変わらないかを見る。"
+                        "変わるなら PR のコメントで「（案）に戻す: 行ID」と書く。"
+                        "どれも実装の話なら、その見出しを型で技術に寄せる候補として harness/rule-log.md に書く"))
     has_design = bool(catalog.design_files(DESIGN))
     if prs is None:
         now = review_record.fingerprint(DESIGN) if has_design else None

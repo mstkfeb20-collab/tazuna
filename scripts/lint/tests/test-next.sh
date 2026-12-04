@@ -223,5 +223,9 @@ check "最後の転記が失敗した統合先を案内する" "**転記のワ�
 check "PR を作る権限の設定を案内する" "Allow GitHub Actions to create and approve pull requests" "$out"
 no "転記の PR が開いている統合先は案内しない" "転記のワークフローが失敗している（develop）" "$out"
 
+# 「（実装）」と言い切った行は、抜き取りで確かめるよう案内する
+printf '# S-22-001 処理設計書：予約取消\n\n## D-03002 相関チェック\n\n- [1] （実装）大人人数は1人以上\n' > "$w/docs/design/S-22-001_予約取消.md"
+check "（実装）の行の抜き取りを案内する" "「（実装）」と言い切った 1 行を抜き取りで確かめる" "$(run --local)"
+
 echo "next: ${pass} 件成功 / ${fail} 件失敗"
 [ "$fail" -eq 0 ]
