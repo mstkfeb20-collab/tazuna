@@ -1,7 +1,9 @@
 """設計書の点検（整合: スキル base-design-review、技術: スキル base-tech-review）の結果を記録し、
 レビューを始めてよいかを確かめる（COMMON-011）。
 
+    python3 scripts/design/review_record.py begin               # 整合の点検を始めるときに実行する。点検する設計書の指紋を控える
     python3 scripts/design/review_record.py stamp               # 整合の点検の結果を書いた後に実行する。今の設計書の指紋を記録に付ける
+    python3 scripts/design/review_record.py begin --kind 技術   # 技術の点検を始めるとき
     python3 scripts/design/review_record.py stamp --kind 技術   # 技術の点検の結果を書いた後に実行する
     python3 scripts/design/review_record.py check               # Lint から呼ぶ（両方の記録を確かめる）
 
@@ -9,7 +11,10 @@
 ここで確かめるのは「人のレビューを始めてよいか」（レビュー開始条件）だけ:
   - 記録（整合: docs/review/設計書の点検.tsv、技術: docs/review/技術の点検.tsv）が今の設計書に対するものである（指紋が一致する）
   - 止める種別（整合: 食い違い・未定義・場合分けの抜け・書式の解釈、技術: 欠陥・容量の不足・未記載）の行は、
-    直して点検し直すか、「扱い」に「残す: 理由」がある
+    直して点検し直すか、「扱い」に次のどちらかがある（「残す: 理由」は「受け入れる」として読む。以前の書き方）
+      受け入れる: 理由（決めた人・日付）            … やらないと決めて閉じる
+      後で決める: #issue（関門）                   … 本当に後回し。関門は 設計工程の出口・実装の前・結合試験の前 のどれか
+    「後で決める」は、関門までに issue を閉じる。設計工程の出口の関門は案内役が出口の判定で数える
   - 質問の行は、「扱い」に「issue: #番号」がある（業務の決定は issue で追う）
   - 業務承認が要の見出しに「（案）」の行が残っていない（AI が仮に置いた業務の判断を、人が確かめて「（案）」を外してある）
     ただし、PR の本文に「設計の段階: 土台」の行がある PR（複数人で分担する前に、全体のドラフトを土台として入れる PR）では、
@@ -18,6 +23,9 @@
 記録の形（TSV。1行目と2行目は stamp が書く）:
   # 点検した設計書の指紋: <指紋>
   種別	根拠の行ID	指摘	扱い
+
+begin と stamp: 点検を始めるときに begin で設計書の指紋を控え、stamp はそれと今の設計書を比べる。違えば、
+古い設計書を点検したか、点検の途中で設計書が変わったので、記録を付けずに止める（点検し直す）。
 
 止めるのは PR で設計書（docs/design/S-*.md）を変えたときだけ。ドラフトの PR と手元では警告にする（書いている途中は止めない）。
 """
@@ -33,6 +41,9 @@ import catalog  # noqa: E402
 
 RECORD = "docs/review/設計書の点検.tsv"
 HEAD = "# 点検した設計書の指紋: "
+BEGIN = "# 点検を始めた設計書の指紋: "
+GATES = ("設計工程の出口", "実装の前", "結合試験の前")
+DEFER_RE = re.compile(r"^後で決める[:：].*?#(\d+).*?(" + "|".join(GATES) + ")")
 COLUMNS = ["種別", "根拠の行ID", "指摘", "扱い"]
 BLOCKING = ("食い違い", "未定義", "場合分けの抜け", "書式の解釈")
 REF = ".github/skills/base-design-review/SKILL.md"
@@ -72,6 +83,8 @@ def parse(text):
         if raw.startswith(HEAD):
             fp_ = raw[len(HEAD):].strip()
             continue
+        if raw.startswith(BEGIN):
+            continue
         if not raw.strip() or raw.startswith("#"):
             continue
         cols = raw.split("\t")
@@ -95,11 +108,42 @@ def pending_proposals(design):
     return out
 
 
+def handled(r):
+    """止める種別の行に、閉じる扱いがあるか（受け入れる・後で決める（issue と関門つき）・以前の「残す」）"""
+    a = r["扱い"]
+    return bool(re.match(r"^(受け入れる|残す)[:：]\s*\S", a) or DEFER_RE.match(a))
+
+
+def deferred(rows):
+    """「後で決める」の行。[(issue 番号, 関門, 行)]"""
+    out = []
+    for r in rows:
+        m = DEFER_RE.match(r["扱い"])
+        if m:
+            out.append((int(m.group(1)), m.group(2), r))
+    return out
+
+
 def open_rows(rows, blocking=BLOCKING):
-    """人のレビューを始める前に片付ける行: 止める種別で「残す」がないもの、質問で issue がないもの（案内役も使う）"""
+    """人のレビューを始める前に片付ける行: 止める種別で閉じる扱いがないもの、質問で issue がないもの（案内役も使う）"""
     return [r for r in rows
-            if (r["種別"] in blocking and not r["扱い"].startswith("残す"))
+            if (r["種別"] in blocking and not handled(r))
             or (r["種別"] == "質問" and "issue" not in r["扱い"])]
+
+
+def begin(root, design, kind="整合"):
+    """点検を始めるときに、点検する設計書の指紋を記録に控える（stamp が比べる）"""
+    k = KINDS[kind]
+    path = os.path.join(root, k["record"])
+    lines = []
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as fp:
+            lines = [l for l in fp.read().splitlines() if not l.startswith(BEGIN)]
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fp:
+        fp.write("\n".join([BEGIN + fingerprint(design)] + lines) + "\n")
+    print(f"{k['record']} に、点検する設計書の指紋を控えました。点検が終わったら stamp してください")
+    return 0
 
 
 def stamp(root, design, kind="整合"):
@@ -108,11 +152,20 @@ def stamp(root, design, kind="整合"):
     if not os.path.exists(path):
         sys.exit(f"{k['record']} がありません。スキル {k['skill']} の結果（TSV）を先に保存してください")
     with open(path, encoding="utf-8") as fp:
-        lines = [l for l in fp.read().splitlines() if not l.startswith(HEAD)]
+        raw = fp.read().splitlines()
+    began = next((l[len(BEGIN):].strip() for l in raw if l.startswith(BEGIN)), None)
+    now = fingerprint(design)
+    if began is None:
+        print(f"WARN  点検を始めたときの指紋がありません（begin{' --kind 技術' if kind == '技術' else ''} を点検の前に実行する）。"
+              "点検した設計書と今の設計書が同じかを確かめられません", file=sys.stderr)
+    elif began != now:
+        sys.exit(f"点検を始めたときと今とで、設計書が違います（始め {began}・今 {now}）。古い設計書を点検したか、点検の途中で設計書が"
+                 f"変わりました。記録は付けません。今のブランチの最新で begin からやり直してください")
+    lines = [l for l in raw if not l.startswith(HEAD) and not l.startswith(BEGIN)]
     if not lines or not lines[0].startswith(COLUMNS[0]):
         lines.insert(0, "\t".join(COLUMNS))
     with open(path, "w", encoding="utf-8") as fp:
-        fp.write("\n".join([HEAD + fingerprint(design)] + lines) + "\n")
+        fp.write("\n".join([HEAD + now] + lines) + "\n")
     print(f"{k['record']} に今の設計書の指紋を付けました。設計書と一緒にコミットしてください")
     return 0
 
@@ -159,7 +212,8 @@ def check(root, design):
             if kd in k["blocking"]:
                 problems.append((rec, f"{where} {r['指摘']}",
                                  f"「{kd}」は、残したまま実装に進むと手戻りになります",
-                                 "設計書を直して点検し直すか、直さないなら「扱い」の列に「残す: 理由」と書いてください", k["ref"]))
+                                 "設計書を直して点検し直すか、直さないなら「扱い」の列に「受け入れる: 理由（決めた人・日付）」"
+                                 "か「後で決める: #issue（関門: 設計工程の出口・実装の前・結合試験の前）」と書いてください", k["ref"]))
             else:
                 problems.append((rec, f"{where} {r['指摘']}",
                                  "質問は業務で決めることです。issue にしないと、決まるまで追えません",
@@ -183,13 +237,15 @@ def check(root, design):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("command", choices=["stamp", "check"])
+    ap.add_argument("command", choices=["begin", "stamp", "check"])
     ap.add_argument("--kind", choices=list(KINDS), default="整合", help="stamp する記録（整合: 設計書の点検、技術: 技術の点検）")
     ap.add_argument("--root", default=os.environ.get("TAZUNA_ROOT") or os.getcwd())
     a = ap.parse_args()
     design = os.path.join(a.root, "docs", "design")
     if not os.path.isdir(design) or catalog.load(design) is None:
         return 0
+    if a.command == "begin":
+        return begin(a.root, design, a.kind)
     return stamp(a.root, design, a.kind) if a.command == "stamp" else check(a.root, design)
 
 
