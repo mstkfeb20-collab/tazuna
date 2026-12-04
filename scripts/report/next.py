@@ -206,12 +206,20 @@ def review_todos(prs):
                         "（案）の残る機能には、実装の issue を勧めません",
                         ("書類一覧に「確認する人」があるので、python3 scripts/design/owners.py proposals --apply [--due YYYY-MM-DD] で、"
                          "確認する人ごとの【業務の確認】の issue に割り当てる（答えはその issue に書いてもらい、設計の相棒が設計書に入れる）。"
-                         if any(c for _, c in owners.owners(DESIGN).values()) else "")
+                         if owners.sharing(owners.owners(DESIGN)) else "")
                         + "開いている設計の PR があれば、その PR のコメントで答える（回答: n・保留: n）。"
                         "なければ、単位を決めて設計の相棒に「（案）を確かめる PR」を頼む（issue を相棒に割り当てる。手元ならチャット）。"
                         "単位は、共通の書類（方式・コード定義・データモデルなど）を先に、そのあと機能ごと（処理・画面・テスト仕様を1本）に、"
                         "ほかの機能から使われる機能から（harness/how-to-develop.md の「土台 → 不足を足す → 仕上げる」）。"
                         "業務として正しければ「（案）」を外す。違えば書き直す。決まっていなければ保留にして質問（issue）にする"))
+    lost = owners.missing(owners.owners(DESIGN)) if os.path.isfile(os.path.join(DESIGN, catalog.SNAPSHOT)) else []
+    if lost:
+        names = catalog.load(DESIGN).instances
+        out.append(Todo(12, "案件リーダー", f"確認する人が決まっていない書類 {len(lost)} 件に担当を決める",
+                        "分担しているのに、この書類の（案）は誰にも回りません（"
+                        + "、".join(f"{i} {names[i].get('名前', '')}" for i in lost[:8]) + ("…" if len(lost) > 8 else "") + "）",
+                        "ID設計.xlsx の書類一覧の「確認する人」にアカウントを書く（機能の書類は、同じ機能の処理設計書に書けば引き継ぐ）。"
+                        "export して PR でマージし、owners.py proposals --apply をやり直す"))
     impl = review_record.implemented_lines(DESIGN) if catalog.design_files(DESIGN) else []
     if impl:
         sample = "、".join(lid for lid, _, _ in impl[:5]) + ("…" if len(impl) > 5 else "")

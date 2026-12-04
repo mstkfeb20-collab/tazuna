@@ -7,8 +7,9 @@
                                                            # 確認する人ごとに「【業務の確認】」の issue を作る・更新する
     python3 scripts/design/owners.py status                # 担当ごとの（案）の残りと期限切れ（案内役も使う）
 
-担当はアカウント（@yamada）で書く。複数なら「、」で区切る。空なら担当なし（CODEOWNERS は既定のまま、
-（案）は「未割り当て」にまとめる）。
+担当はアカウント（@yamada）で書く。複数なら「、」で区切る。空の欄は、同じ機能の中心の書類（処理設計書など）の担当を引き継ぐ。
+どの書類にも担当がなければ分担しない（CODEOWNERS は触らず、issue も作らない。（案）は設計の PR のコメントで答える）。
+どれかに担当があれば分担している。そのときは全部の書類に確認する人が要る（なければ Lint COMMON-009 が止め、--apply もしない）。
 
 CODEOWNERS: .github/CODEOWNERS・.gitlab/CODEOWNERS のうちあるものの末尾に、区画（MARK_BEGIN〜MARK_END）として
 「/docs/design/<書類実体ID>_*  @書く人 @確認する人」を書く。後に書いた行が優先されるので、区画は最後に置く。
@@ -48,10 +49,27 @@ ITEM = re.compile(r"^- \[([ xX])\] `([^`]+)`")
 
 
 def owners(design=DESIGN):
-    """{書類実体ID: (書く人のリスト, 確認する人のリスト)}"""
+    """{書類実体ID: (書く人のリスト, 確認する人のリスト)}。空の欄は、同じ機能の中心の書類（「機能」の列の書類）から引き継ぐ"""
     cat = catalog.load(design)
-    return {inst: (catalog.accounts(r.get("書く人")), catalog.accounts(r.get("確認する人")))
-            for inst, r in cat.instances.items() if r.get("作成") == "書く"}
+    own = {inst: (catalog.accounts(r.get("書く人")), catalog.accounts(r.get("確認する人")))
+           for inst, r in cat.instances.items() if r.get("作成") == "書く"}
+    out = {}
+    for inst, (w, c) in own.items():
+        for f in cat.instances[inst]["funcs"]:
+            fw, fc = own.get(f, ([], []))
+            w, c = w or fw, c or fc
+        out[inst] = (w, c)
+    return out
+
+
+def sharing(own):
+    """分担しているか（どれかの書類に担当がある）"""
+    return any(w or c for w, c in own.values())
+
+
+def missing(own):
+    """分担しているのに、確認する人が決まっていない書類（引き継ぎのあとで）"""
+    return sorted(i for i, (_, c) in own.items() if not c) if sharing(own) else []
 
 
 # ---------------------------------------------------------------- CODEOWNERS
@@ -93,7 +111,16 @@ def cmd_codeowners(check=False, root=ROOT, design=DESIGN):
                 with open(p, "w", encoding="utf-8") as fp:
                     fp.write(new)
                 print("作り直しました:", os.path.relpath(p, root))
-    for p in bad:
+    lost = missing(owners(design))
+    if check and lost:
+        names = catalog.load(design).instances
+        print("ERROR [COMMON-009] docs/design/ID設計.xlsx\n  内容: 分担しているのに、確認する人が決まっていない書類があります: "
+              + "、".join(f"{i} {names[i].get('名前', '')}" for i in lost[:10]) + ("…" if len(lost) > 10 else "")
+              + "\n  理由: その書類の（案）が誰にも回らず、答えが来ないまま止まります\n"
+              "  修正: 書類一覧の「確認する人」にアカウントを書いてください（機能の書類は、同じ機能の中心の書類（処理設計書など）に書けば引き継ぎます）\n"
+              "  参照: harness/how-to-develop.md の「分担して進める」", file=sys.stderr)
+        bad.append("確認する人")
+    for p in [p for p in bad if p != "確認する人"]:
         print(f"ERROR [COMMON-009] {os.path.relpath(p, root)}\n  内容: CODEOWNERS の設計書の担当が、ID設計.xlsx の書類一覧と食い違っています\n"
               "  理由: 書類の担当にレビューの依頼が届かなくなります\n"
               "  修正: python3 scripts/design/owners.py codeowners を実行して、CODEOWNERS も一緒にコミットしてください\n"
@@ -113,7 +140,7 @@ def assign(props, own):
             if ref != inst and (own.get(ref) or ([], []))[1]:
                 who = own[ref][1]
                 break
-        out.setdefault(who[0] if who else NOBODY, []).append((lid, item, text))
+        out.setdefault(who[0] if who else NOBODY, []).append((lid, item, text))  # 未割り当ては、分担していないときか、担当が決まっていないとき
     return out
 
 
@@ -241,6 +268,15 @@ def cmd_proposals(apply=False, due="", design=DESIGN, hub=None):
         if not groups:
             print("（案）はありません")
         return 0
+    own = owners(design)
+    if not sharing(own):
+        print("書類一覧に担当（書く人・確認する人）がないので、issue は作りません。（案）は設計の PR のコメントで答えてください")
+        return 0
+    if NOBODY in groups:
+        lost = sorted({lid.split("/")[0] for lid, _, _ in groups[NOBODY]})
+        print("確認する人が決まっていない書類の（案）があるので、issue を作りません: " + "、".join(lost)
+              + "\nID設計.xlsx の書類一覧で「確認する人」を書いてから、やり直してください", file=sys.stderr)
+        return 1
     hub = hub or Hub()
     have = hub.issues()
     if have is None:

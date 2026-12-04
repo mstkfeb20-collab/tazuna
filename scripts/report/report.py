@@ -261,12 +261,14 @@ def pr_report(base, body, surefire_dir=None, lint=None, quality_dir=None):
     insts = sorted({m.group(1) for n in names if (m := re.match(r"(S-\d{2}-\d{3})_", n))})
     if insts and os.path.isfile(os.path.join(folder0, "ID設計.md")):
         cat0 = catalog.load(folder0)
+        import owners
+        own = owners.owners(folder0)
         rows = []
         for i in insts:
             r = cat0.instances.get(i) or {}
-            w, c = catalog.accounts(r.get("書く人")), catalog.accounts(r.get("確認する人"))
-            if w or c:
-                rows.append(f"| {i} {r.get('名前', '')} | {' '.join(w) or '—'} | {' '.join(c) or '—'} |")
+            w, c = own.get(i, ([], []))
+            if owners.sharing(own):
+                rows.append(f"| {i} {r.get('名前', '')} | {' '.join(w) or '—'} | {' '.join(c) or '**担当なし**（書類一覧で決める）'} |")
         if rows:
             out += ["### 変えた設計書の担当", "", "書く人はレビュー、確認する人は（案）と業務の正しさを見てください。", "",
                     "| 書類 | 書く人 | 確認する人 |", "| --- | --- | --- |"] + rows + [""]
