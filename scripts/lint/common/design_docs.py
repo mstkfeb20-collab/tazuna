@@ -14,7 +14,7 @@
   5. 見出しの中の番号が 1 から最大まで欠けていない（欠番は行を消したか振り直した跡）
      --base を付けたとき（CI の PR）: base にあった行IDが消えていない（廃止は消さずに「（廃止）」と書く）
   警告だけ出すこと: 書類の「必須」の記載項目に見出しがない
-  警告だけ出すこと: 行に「は要確認」「未定」「TBD」など、決まっていないことだけが書かれている（（案）か【業務の決定】の issue にする）
+  警告だけ出すこと: 行に「は要確認」「未定」「未決」「TBD」など、決まっていないことだけが書かれている（（案）か【業務の決定】の issue にする）
 カタログ: 設計書のフォルダの ID設計.md（ID設計.xlsx の書き出し。scripts/design/catalog.py）
 """
 import os
@@ -26,7 +26,7 @@ ROOT = os.environ.get("TAZUNA_ROOT") or os.getcwd()
 REF = "docs/design/ID設計.xlsx（書き出しは ID設計.md）"
 errors = 0
 # 決まっていないことを書いただけの行（「保持期間は要確認」など）。「業務データ要確認」のような名前の一部は拾わない
-UNDECIDED = re.compile(r"(?:は|が|を|も|、)要確認|要検討|未定(?!義)|TBD|TODO|後で決める")
+UNDECIDED = re.compile(r"(?:は|が|を|も|、)要確認|要検討|未定(?!義)|未決(?!定)|TBD|TODO|後で決める")
 
 
 def error(where, what, why, fix, ref=REF):

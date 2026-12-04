@@ -31,12 +31,31 @@ printf '種別\t根拠の行ID\t指摘\t扱い\n食い違い\tS-22-001/D-03002/1
 st
 head -1 "$rec" | grep -q '^# 点検した設計書の指紋: [0-9a-f]\{12\}$' && ok || ng "stamp は1行目に指紋を書く"
 check ng "止める種別が残っていれば止める" $PR
-echo "$out" | grep -q '残す: 理由' && echo "$out" | grep -q 'issue: #番号' && ok || ng "直し方（残す・issue）を示す"
+echo "$out" | grep -q '受け入れる: 理由' && echo "$out" | grep -q '後で決める: #issue' && echo "$out" | grep -q 'issue: #番号' && ok || ng "直し方（受け入れる・後で決める・issue）を示す"
+# 後で決める: issue と関門がそろわなければ閉じない
+sed -i 's/画面と違う\t$/画面と違う\t後で決める: そのうち/; s/何人か\t$/何人か\tissue: #12/' "$rec"
+check ng "後で決めるに issue と関門がなければ止める" $PR
+sed -i 's/後で決める: そのうち/後で決める: #20（設計工程の出口）/' "$rec"
+check ok "後で決めるに issue と関門があれば通す" $PR
+sed -i 's/後で決める: #20（設計工程の出口）/受け入れる: 画面側を次の版で直す（案件リーダー 2026-12-04）/' "$rec"
+check ok "受け入れるに理由があれば通す" $PR
+sed -i 's/受け入れる: 画面側を次の版で直す（案件リーダー 2026-12-04）\t/\t/' "$rec"
 sed -i 's/画面と違う\t$/画面と違う\t残す: 画面側を次の版で直す/; s/何人か\t$/何人か\tissue: #12/' "$rec"
 check ok "残す理由と issue があれば通す" $PR
 sed -i 's/1人以上/2人以上/' "$w/docs/design/S-22-001_予約登録.md"
 check ng "点検の後に設計書を変えたら止める" $PR
 echo "$out" | grep -q '点検の後に設計書が変わっています' && ok || ng "設計書が変わったことを伝える"
+st
+# begin と stamp: 点検を始めたあとに設計書が変わったら、記録を付けない
+TAZUNA_ROOT="$w" python3 "$PY" begin >/dev/null
+head -1 "$rec" | grep -q '^# 点検を始めた設計書の指紋: ' && ok || ng "begin は点検を始めたときの指紋を控える"
+sed -i 's/2人以上/3人以上/' "$w/docs/design/S-22-001_予約登録.md"
+out=$(TAZUNA_ROOT="$w" python3 "$PY" stamp 2>&1); rc=$?
+[ $rc -ne 0 ] && grep -q '点検を始めたときと今とで、設計書が違います' <<<"$out" && ok || ng "begin のあとに設計書が変わったら stamp しない（rc=$rc）: $out"
+TAZUNA_ROOT="$w" python3 "$PY" begin >/dev/null
+out=$(TAZUNA_ROOT="$w" python3 "$PY" stamp 2>&1); rc=$?
+[ $rc -eq 0 ] && ! grep -q '点検を始めた設計書の指紋' "$rec" && ok || ng "begin と同じ設計書なら stamp し、控えの行を消す（rc=$rc）: $out"
+sed -i 's/3人以上/2人以上/' "$w/docs/design/S-22-001_予約登録.md"
 st
 check ok "点検し直して stamp すれば通す" $PR
 [ "$(grep -c '^# 点検した設計書の指紋' "$rec")" = 1 ] && ok || ng "stamp を繰り返しても指紋の行は1つ"

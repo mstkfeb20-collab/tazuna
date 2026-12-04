@@ -180,8 +180,13 @@ def review_todos(prs):
         if q:
             how.append(f"質問の行ごとに、スキル {k['skill']} の下書きで issue（ラベル「業務の決定」）を作り、記録の「扱い」の列に issue: #番号 と書く")
         if b:
-            how.append(f"止める種別（{'・'.join(k['blocking'])}）は、根本の原因で束ねて共通の書類で一度に直し、点検し直す（1回まで）か、直さないなら「扱い」に「残す: 理由」と書く"
+            wrong = sum(1 for r in rows if r["種別"] != "質問" and "影響: 実装が誤る" in r["指摘"])
+            how.append(f"止める種別（{'・'.join(k['blocking'])}）は、根本の原因で束ねて共通の書類で一度に直し、点検し直す（1回まで）か、"
+                       "直さないなら「扱い」に「受け入れる: 理由（決めた人・日付）」か「後で決める: #issue（関門: 設計工程の出口・実装の前・結合試験の前）」と書く"
                        + ("（技術の判断は案件リーダー）" if k["agent"] == "tech-check" else ""))
+            how.append(f"打ち切りの基準: 「影響: 実装が誤る」の指摘が {wrong} 件。"
+                       + ("0 件なので、残りは直しに戻さず、受け入れる・後で決める・試験へ にして打ち切ってよい（harness/how-to-develop.md「点検を打ち切る」）"
+                          if not wrong else "これが 0 件になるまでは打ち切らない（別々の実装が別々の前提で作ってしまう）"))
         how.append("記録をコミットしてから、ドラフトを外してレビューを頼む（それまで PR の CI は COMMON-011 で止まる）")
         out.append(Todo(rank, "書き手", f"{where}{k['name']}の{'・'.join(parts)}",
                         "点検で見つかった決めごとと問題を、人のレビューの前に片付けます。ドラフトのままでは CI は警告だけなので、気づかずにレビューへ進みがちです",
@@ -289,10 +294,23 @@ def design_gate(root):
     return gate, exit_
 
 
-def gate_todos(gate, exit_, states, stale):
-    """一括のとき、設計工程の出口を通るまで実装を止める。(案内, 実装を止めるか)"""
+def deferred_to_exit():
+    """点検の記録で「後で決める」の関門が設計工程の出口の issue 番号（整合・技術の両方）"""
+    sys.path.insert(0, os.path.join(HERE, "..", "design"))
+    import review_record  # noqa: E402
+    out = set()
+    for k in review_record.KINDS.values():
+        _, rows = review_record.read_record(os.path.join(ROOT, k["record"]))
+        out |= {n for n, g, _ in review_record.deferred(rows) if g == "設計工程の出口"}
+    return sorted(out)
+
+
+def gate_todos(gate, exit_, states, stale, deferred=()):
+    """一括のとき、設計工程の出口を通るまで実装を止める。(案内, 実装を止めるか)
+    deferred: 点検で「後で決める」にした issue のうち、関門が設計工程の出口のもの"""
     if gate != "一括" or exit_:
         return [], False
+    later = ("点検で「後で決める（設計工程の出口）」にした issue（" + "・".join(f"#{n}" for n in deferred) + "）も閉じる。") if deferred else ""
     left = {}
     for _, s in states.values():
         if s not in ("完了", "書かない", "廃止"):
@@ -303,10 +321,10 @@ def gate_todos(gate, exit_, states, stale):
         shown = "・".join([f"{s} {n} 件" for s, n in sorted(left.items())] + ([f"転記待ち {len(stale)} 件"] if stale else []))
         return [Todo(79, "社員", "設計工程の出口まで" + (f"：{shown}" if shown else "：設計書がまだありません"), why,
                      "上の案内（（案）を確かめる・必須の見出しを埋める・転記する）を進める。業務の決定の issue（【業務の決定】）も"
-                     "すべて閉じる。全部そろうと「設計工程の出口を判定して記録する」に変わる")], True
+                     "すべて閉じる。" + later + "全部そろうと「設計工程の出口を判定して記録する」に変わる")], True
     return [Todo(79, "案件リーダー", "設計工程の出口を判定して記録する",
                  "書類はすべて完了し、転記も済んでいます。" + why,
-                 "harness/quality.md の「設計工程の出口」の条件（業務の決定の issue がすべて閉じている・止める種別の点検結果（整合・技術）がない・"
+                 later + "harness/quality.md の「設計工程の出口」の条件（業務の決定の issue と、点検で「後で決める（設計工程の出口）」にした issue がすべて閉じている・止める種別の点検結果（整合・技術）がない・"
                  "転記の PR を確かめた・人のレビュー指摘密度・業務の担当者の承認）を確かめ、"
                  f"{GATE_FILE} の「出口:」に日付と承認した人を書いて PR を出す。マージすると実装の issue を案内する")], True
 
@@ -438,7 +456,7 @@ def local_state(busy=None, busy_prs=None):
     waiting = report.undecided_reqs(ROOT) | report.proposal_reqs(ROOT)
     # 関門の単位が一括なら、設計工程の出口を通るまで実装の issue を勧めない
     gate, exit_ = design_gate(ROOT)
-    more, hold = gate_todos(gate, exit_, states, stale)
+    more, hold = gate_todos(gate, exit_, states, stale, deferred_to_exit())
     todos += more
     if hold:
         waiting = set(reqs)

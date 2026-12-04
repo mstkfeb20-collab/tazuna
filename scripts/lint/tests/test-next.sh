@@ -72,6 +72,11 @@ print(next.gate_todos('機能ごと', '', {'S-11-001': ('方式設計書', '（�
 check "全部そろったら、出口の判定と記録を案内する" "True 設計工程の出口を判定して記録する" "$out"
 check "残りは状態ごとの件数と転記待ちで出す" "True 設計工程の出口まで：（案）あり 1 件・転記待ち 1 件" "$out"
 check "機能ごとでは関門を置かない" "([], False)" "$out"
+out=$(cd "$ROOT/scripts/report" && python3 -c "
+import next
+t, hold = next.gate_todos('一括', '', {'S-11-001': ('方式設計書', '完了')}, [], [20, 21])
+print(t[0].what, t[0].how)" 2>&1)
+check "後で決める（設計工程の出口）の issue を出口の判定で数える" "点検で「後で決める（設計工程の出口）」にした issue（#20・#21）も閉じる" "$out"
 
 # 点検役の頼み方: 設計の PR に @copilot で頼まない（書き手のセッションが点検役を呼ぶと、別の目にならない）
 out=$(cd "$ROOT/scripts/report" && python3 -c "
