@@ -7,7 +7,10 @@
                                                            # 確認する人ごとに「【業務の確認】」の issue を作る・更新する
     python3 scripts/design/owners.py status                # 担当ごとの（案）の残りと期限切れ（案内役も使う）
 
-担当はアカウント（@yamada）で書く。複数なら「、」で区切る。空の欄は、同じ機能の中心の書類（処理設計書など）の担当を引き継ぐ。
+担当欄には、アカウント（@yamada、グループは @org/team）か、名前（人「山田」・グループ「予約チーム」）を書く。複数なら「、」で区切る。
+名前は ID設計.xlsx の担当者シート（名前・種類・アカウント・代表）で引く。アカウントのない名前（シートにない名前も）は、
+CODEOWNERS には書かず、issue は担当者を付けずに作る（PR レポートと案内役が「手で割り当てる」と出す）。
+グループの issue は代表を担当者にし、本文でグループをメンションする（issue の担当者にはグループを付けられないため）。空の欄は、同じ機能の中心の書類（処理設計書など）の担当を引き継ぐ。
 どの書類にも担当がなければ分担しない（CODEOWNERS は触らず、issue も作らない。（案）は設計の PR のコメントで答える）。
 どれかに担当があれば分担している。そのときは全部の書類に確認する人が要る（なければ Lint COMMON-009 が止め、--apply もしない）。
 
@@ -48,10 +51,63 @@ REF = re.compile(r"(S-\d{2}-\d{3})/D-\d{5}/\d+")
 ITEM = re.compile(r"^- \[([ xX])\] `([^`]+)`")
 
 
+class Who:
+    """担当欄の1つ（人・グループ・アカウント）。key は担当欄に書いたままの文字（issue の印に使う）"""
+
+    def __init__(self, key, kind="人", account="", rep=None):
+        self.key, self.kind, self.account, self.rep = key, kind, account, rep
+
+    @property
+    def group(self):
+        return self.kind == "グループ"
+
+    @property
+    def assignee(self):
+        """issue の担当者にするアカウント（グループは代表）。なければ空（手で割り当てる）"""
+        if self.group:
+            return self.rep.account if self.rep and not self.rep.group else ""
+        return self.account
+
+    @property
+    def label(self):
+        if self.key.startswith("@"):
+            return self.key
+        extra = [self.account] if self.account else ["アカウントなし"]
+        if self.group and self.rep:
+            extra.append(f"代表 {self.rep.label}")
+        return f"{self.key}（{'、'.join(extra)}）"
+
+    def __eq__(self, other):
+        return isinstance(other, Who) and self.key == other.key
+
+    def __hash__(self):
+        return hash(self.key)
+
+
+def people(design=DESIGN):
+    """担当者シート: {名前: 行}"""
+    return {r["名前"]: r for r in catalog.load(design).data.get("担当者", []) if r.get("名前")}
+
+
+def resolve(token, table, depth=0):
+    """担当欄の1つを Who にする。@ で始まればアカウント（/ を含めばグループ）。名前は担当者シートで引く（なければ名前だけ）"""
+    if token.startswith("@"):
+        return Who(token, "グループ" if "/" in token else "人", token)
+    r = table.get(token)
+    if not r:
+        return Who(token)
+    acc = ("@" + r["アカウント"].lstrip("@")) if r.get("アカウント") else ""
+    kind = "グループ" if r.get("種類") == "グループ" else "人"
+    rep = resolve(r["代表"], table, depth + 1) if kind == "グループ" and r.get("代表") and depth < 3 else None
+    return Who(token, kind, acc, rep)
+
+
 def owners(design=DESIGN):
-    """{書類実体ID: (書く人のリスト, 確認する人のリスト)}。空の欄は、同じ機能の中心の書類（「機能」の列の書類）から引き継ぐ"""
+    """{書類実体ID: (書く人の Who のリスト, 確認する人の Who のリスト)}。空の欄は、同じ機能の中心の書類（「機能」の列の書類）から引き継ぐ"""
     cat = catalog.load(design)
-    own = {inst: (catalog.accounts(r.get("書く人")), catalog.accounts(r.get("確認する人")))
+    table = people(design)
+    own = {inst: ([resolve(t, table) for t in catalog.split(r.get("書く人"))],
+                  [resolve(t, table) for t in catalog.split(r.get("確認する人"))])
            for inst, r in cat.instances.items() if r.get("作成") == "書く"}
     out = {}
     for inst, (w, c) in own.items():
@@ -77,7 +133,7 @@ def missing(own):
 def codeowners_block(design=DESIGN):
     lines = []
     for inst, (writers, checkers) in sorted(owners(design).items()):
-        who = list(dict.fromkeys(writers + checkers))
+        who = list(dict.fromkeys(x.account for x in writers + checkers if x.account))
         if who:
             lines.append(f"/docs/design/{inst}_*".ljust(36) + " " + " ".join(who))
     if not lines:
@@ -131,8 +187,8 @@ def cmd_codeowners(check=False, root=ROOT, design=DESIGN):
 # ---------------------------------------------------------------- （案）の割り当て
 
 def assign(props, own):
-    """[(行ID, 設計項目, 本文)] → {確認する人: [(行ID, 設計項目, 本文)]}"""
-    out = {}
+    """[(行ID, 設計項目, 本文)] → {確認する人の key: [(行ID, 設計項目, 本文)]}, {key: Who}"""
+    out, whos = {}, {}
     for lid, item, text in props:
         inst = lid.split("/")[0]
         who = (own.get(inst) or ([], []))[1]
@@ -140,15 +196,20 @@ def assign(props, own):
             if ref != inst and (own.get(ref) or ([], []))[1]:
                 who = own[ref][1]
                 break
-        out.setdefault(who[0] if who else NOBODY, []).append((lid, item, text))  # 未割り当ては、分担していないときか、担当が決まっていないとき
-    return out
+        key = who[0].key if who else NOBODY  # 未割り当ては、分担していないときか、担当が決まっていないとき
+        whos[key] = who[0] if who else Who(NOBODY)
+        out.setdefault(key, []).append((lid, item, text))
+    return out, whos
 
 
 def issue_body(who, rows, checked=(), due=""):
-    out = [MARK.format(who=who), "",
-           f"{who} さん、設計書に AI が仮に置いた業務の判断（（案））があります。業務として正しいか確かめてください。" if who != NOBODY else
-           "確認する人が決まっていない書類の（案）です。ID設計.xlsx の書類一覧で「確認する人」を決めて、owners.py proposals --apply をやり直してください。",
-           ""]
+    out = [MARK.format(who=who.key), ""]
+    if who.group:
+        out.append(f"{who.account or who.key} の皆さん、" + (f"代表の {who.rep.label} さんが割り振ってください。" if who.rep else ""))
+    out += [f"{who.label} 宛て: 設計書に AI が仮に置いた業務の判断（（案））があります。業務として正しいか確かめてください。", ""]
+    if not who.assignee:
+        out += ["**この担当にはアカウントがありません。この issue を手で担当者に割り当ててください**"
+                "（ID設計.xlsx の担当者シートにアカウント（グループなら代表も）を書けば、次から自動で割り当てます）。", ""]
     if due:
         out += [f"期限: {due}", ""]
     out += ["答え方（このコメント欄に書く。番号は下の一覧の行ID）:",
@@ -201,16 +262,18 @@ class Hub:
         if self.kind == "gitlab":
             got = self._gl("projects/:id/issues?state=opened&per_page=100&search=" + urllib.parse.quote("業務の確認"))
             for i in got or []:
-                m = re.search(r"tazuna:proposals (\S+) -->", i.get("description") or "")
+                m = re.search(r"tazuna:proposals (.+?) -->", i.get("description") or "")
                 if m:
-                    out.append({"num": i["iid"], "who": m.group(1), "body": i.get("description") or "", "due": i.get("due_date") or ""})
+                    out.append({"num": i["iid"], "who": m.group(1), "body": i.get("description") or "", "due": i.get("due_date") or "",
+                                "assigned": bool(i.get("assignees"))})
         else:
             got = self._gh("repos/{owner}/{repo}/issues?state=open&per_page=100")
             for i in got or []:
-                m = re.search(r"tazuna:proposals (\S+) -->", i.get("body") or "")
+                m = re.search(r"tazuna:proposals (.+?) -->", i.get("body") or "")
                 if m and "pull_request" not in i:
                     due = ((i.get("milestone") or {}).get("due_on") or "")[:10]
-                    out.append({"num": i["number"], "who": m.group(1), "body": i.get("body") or "", "due": due})
+                    out.append({"num": i["number"], "who": m.group(1), "body": i.get("body") or "", "due": due,
+                                "assigned": bool(i.get("assignees"))})
         return None if got is None else out
 
     def milestone(self, due):
@@ -222,8 +285,9 @@ class Hub:
         return (m or {}).get("number")
 
     def save(self, num, who, body, due=""):
-        title = TITLE.format(who=who)
-        login = who.lstrip("@") if who != NOBODY else ""
+        """who は Who。アカウントのない担当は担当者を付けない（手で割り当てる。更新でも人が付けた担当者は外さない）"""
+        title = TITLE.format(who=who.key)
+        login = who.assignee.lstrip("@")
         if self.kind == "gitlab":
             data = {"title": title, "description": body}
             if login:
@@ -257,7 +321,7 @@ def checked_ids(body):
 
 def cmd_proposals(apply=False, due="", design=DESIGN, hub=None):
     props = review_record.pending_proposals(design) if catalog.design_files(design) else []
-    groups = assign(props, owners(design))
+    groups, whos = assign(props, owners(design))
     if not apply:
         for who, rows in sorted(groups.items()):
             print(f"{who}: {len(rows)} 行")
@@ -285,12 +349,14 @@ def cmd_proposals(apply=False, due="", design=DESIGN, hub=None):
     by_who = {i["who"]: i for i in have}
     for who, rows in sorted(groups.items()):
         old = by_who.pop(who, None)
-        body = issue_body(who, rows, checked_ids(old["body"]) if old else (), due or (old or {}).get("due", ""))
+        w = whos[who]
+        body = issue_body(w, rows, checked_ids(old["body"]) if old else (), due or (old or {}).get("due", ""))
+        hand = "" if w.assignee else "・担当者は手で割り当てる"
         if old and old["body"] == body:
-            print(f"{who}: 変わりなし（#{old['num']}、{len(rows)} 行）")
+            print(f"{w.label}: 変わりなし（#{old['num']}、{len(rows)} 行{hand}）")
             continue
-        num = hub.save(old["num"] if old else None, who, body, due)
-        print(f"{who}: {'更新' if old else '作成'} #{num}（{len(rows)} 行）")
+        num = hub.save(old["num"] if old else None, w, body, due)
+        print(f"{w.label}: {'更新' if old else '作成'} #{num}（{len(rows)} 行{hand}）")
     for who, i in by_who.items():  # （案）がなくなった人
         hub.close(i["num"])
         print(f"{who}: （案）がなくなったので #{i['num']} を閉じました")
@@ -298,12 +364,12 @@ def cmd_proposals(apply=False, due="", design=DESIGN, hub=None):
 
 
 def status(issues, today=None):
-    """[(担当, 残りの行数, 期限, 期限切れか, issue 番号)]"""
+    """[(担当, 残りの行数, 期限, 期限切れか, issue 番号, 担当者が付いているか)]"""
     today = today or datetime.date.today().isoformat()
     out = []
     for i in issues:
         left = sum(1 for l in i["body"].splitlines() if (m := ITEM.match(l)) and m.group(1) == " ")
-        out.append((i["who"], left, i["due"], bool(i["due"]) and i["due"] < today and left > 0, i["num"]))
+        out.append((i["who"], left, i["due"], bool(i["due"]) and i["due"] < today and left > 0, i["num"], i.get("assigned", True)))
     return sorted(out, key=lambda r: (not r[3], -r[1]))
 
 
@@ -313,8 +379,9 @@ def cmd_status(hub=None):
     if have is None:
         print("issue を読めません", file=sys.stderr)
         return 1
-    for who, left, due, late, num in status(have):
-        print(f"{who}: 残り {left} 行" + (f"（期限 {due}{'・期限切れ' if late else ''}）" if due else "") + f" #{num}")
+    for who, left, due, late, num, assigned in status(have):
+        print(f"{who}: 残り {left} 行" + (f"（期限 {due}{'・期限切れ' if late else ''}）" if due else "") + f" #{num}"
+              + ("" if assigned else "（担当者なし: 手で割り当てる）"))
     if not have:
         print("【業務の確認】の issue はありません")
     return 0

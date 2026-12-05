@@ -685,7 +685,12 @@ def owner_todos(gfacts):
     rows = owners.status(have or [])
     gfacts["owners"] = [r for r in rows if r[1]]
     out = []
-    for who, left, due, late, num in rows:
+    for who, left, due, late, num, assigned in rows:
+        if not assigned and left:
+            out.append(Todo(13, "案件リーダー", f"#{num}（{who} の業務の確認）に担当者を手で割り当てる",
+                            "担当欄の名前にアカウントがないので、issue に担当者を付けられませんでした。このままだと誰にも通知が届きません",
+                            f"#{num} の Assignees でその人を選ぶ。次から自動にするなら、ID設計.xlsx の担当者シートに名前とアカウント"
+                            "（グループなら代表も）を書く"))
         if late:
             out.append(Todo(15, "社員", f"{who} の業務の確認が期限（{due}）を過ぎている（残り {left} 行・#{num}）",
                             "（案）の答えが来ないと、その書類は転記もレビューも進みません",
@@ -803,7 +808,7 @@ def main():
         out.append(f"- 開いている {pr} {gfacts['prs']} 件・issue {gfacts['issues']} 件")
     if gfacts.get("owners"):
         out.append("- 業務の確認（担当ごとの残り）: " + "、".join(
-            f"{who} {left} 行" + ("（期限切れ）" if late else "") for who, left, _, late, _ in gfacts["owners"]))
+            f"{who} {left} 行" + ("（期限切れ）" if late else "") for who, left, _, late, _, _ in gfacts["owners"]))
     if "github" in gfacts:
         out.append(f"- GitHub: {gfacts['github']}")
     if "gitlab" in gfacts:
