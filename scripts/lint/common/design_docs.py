@@ -154,10 +154,11 @@ def main():
                 if why:
                     warn(where, f"[{num}] は「（実装）」と言い切っていますが、業務の判断の網に掛かりました（{why}）。"
                          "変えたときに業務の結果（見えるもの・お金・期限・範囲・人の作業）が変わるなら、「（案）」にして人に回してください")
-            if UNDECIDED.search(text) and not text.lstrip().startswith("（案）"):
-                warn(where, f"[{num}] に決まっていないことが書かれています（{UNDECIDED.search(text).group(0)}）。"
-                     "このままだと（案）としても質問としても数えられず、見落とします。"
-                     "業務の判断なら行の頭に「（案）」を付け、相手と取り決めることなら【業務の決定】の issue にしてください")
+            if UNDECIDED.search(text) and not text.lstrip().startswith("（案）") and not catalog.ISSUE_REF.search(text):
+                warn(where, f"[{num}] に決まっていないことが書かれていて、issue に結んでいません（{UNDECIDED.search(text).group(0)}）。"
+                     "このままだと（案）としても質問としても数えられず、見落とします（設計工程の出口も通りません）。"
+                     "設計の相棒に「未決の行を片付けて」と頼むと、まとまりと進め方の案を出し、（案）・【業務の決定】の issue・"
+                     "自分で決める・「（後で決める: #n）」のどれかにします")
             if (under, num) in local:
                 error(where, f"{under} の [{num}] が重複しています（{local[(under, num)]} にもある）",
                       "1つの番号は1つの決定事項だけを指します",

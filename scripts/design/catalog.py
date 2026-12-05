@@ -315,3 +315,19 @@ def accounts(cell):
 # Lint は警告し、転記は行に【一部未決】を付けて要件の「未決」にも載せる
 UNDECIDED = re.compile(r"(?:は|が|を|も|、)要確認|要検討|未定(?!義)|未決(?!定)|TBD|TODO|後で決める")
 PARTIAL = "【一部未決】"
+
+ISSUE_REF = re.compile(r"#(\d+)")
+
+
+def undecided_lines(design):
+    """決まっていない部分がある行。[(行ID, 設計項目, 本文, [issue 番号])]。issue 番号がない行は、どこにも結んでいない（宙に浮いている）"""
+    cat = load(design)
+    out = []
+    for inst, name in sorted(design_files(design).items()):
+        _, lines, _ = parse_design(open(os.path.join(design, name), encoding="utf-8").read())
+        for _, num, text, under in lines:
+            if num is None or text.startswith(PROPOSAL) or "（廃止）" in text[:6] or not UNDECIDED.search(text):
+                continue
+            out.append((line_id(inst, under, num), (cat.items.get(under) or {}).get("設計項目", ""), text,
+                        [int(n) for n in ISSUE_REF.findall(text)]))
+    return out

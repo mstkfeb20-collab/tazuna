@@ -179,11 +179,11 @@ rm -rf "$r"
 
 # 決まっていないことだけを書いた行は警告する（（案）か【業務の決定】の issue にする）。名前の一部の「要確認」は拾わない
 d=$(mktemp -d)
-printf '# S-11-001 方式設計書：方式設計書\n\n## D-06001 トランザクション境界\n\n- [1] 保持期間は要確認。\n- [2] 終了コード 1=業務データ要確認\n- [3] （案）タイムアウトは TBD\n' > "$d/S-11-001_方式設計書.md"
+printf '# S-11-001 方式設計書：方式設計書\n\n## D-06001 トランザクション境界\n\n- [1] 保持期間は要確認。\n- [2] 終了コード 1=業務データ要確認\n- [3] （案）タイムアウトは TBD\n- [4] 件数は未決（後で決める: #33）\n' > "$d/S-11-001_方式設計書.md"
 python3 "$SNAP" "$d/ID設計.md" "S-11-001|方式設計書|"
 out=$(TAZUNA_ROOT="$ROOT" python3 "$PY" "$d" 2>&1)
-if grep -qF "[1] に決まっていないことが書かれています（は要確認）" <<<"$out"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "NG: 要確認だけの行を警告する"; echo "$out" | head -5; fi
-if ! grep -qE "\[(2|3)\] に決まっていないこと" <<<"$out"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "NG: 名前の一部と（案）の行は警告しない"; echo "$out" | grep 決まって; fi
+if grep -qF "[1] に決まっていないことが書かれていて、issue に結んでいません（は要確認）" <<<"$out"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "NG: 要確認だけの行を警告する"; echo "$out" | head -5; fi
+if ! grep -qE "\[(2|3|4)\] に決まっていないこと" <<<"$out"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "NG: 名前の一部と（案）の行と、issue に結んだ行は警告しない"; echo "$out" | grep 決まって; fi
 rm -rf "$d"
 
 # 業務か技術かの見分け: 不要の見出しの（案）、網に掛かる（実装）の行を警告する。網に掛からない（実装）は黙る

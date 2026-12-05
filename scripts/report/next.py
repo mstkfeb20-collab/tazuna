@@ -220,6 +220,15 @@ def review_todos(prs):
                         + "、".join(f"{i} {names[i].get('名前', '')}" for i in lost[:8]) + ("…" if len(lost) > 8 else "") + "）",
                         "ID設計.xlsx の書類一覧の「確認する人」にアカウントを書く（機能の書類は、同じ機能の処理設計書に書けば引き継ぐ）。"
                         "export して PR でマージし、owners.py proposals --apply をやり直す"))
+    loose = [r for r in catalog.undecided_lines(DESIGN) if not r[3]] if catalog.design_files(DESIGN) else []
+    if loose:
+        docs = sorted({lid.split("/")[0] for lid, _, _, _ in loose})
+        out.append(Todo(48, "設計の相棒", f"issue に結んでいない未決の行 {len(loose)} 行を片付ける（まとまりと進め方の案を出す）",
+                        f"設計書に「未決」「要確認」などが残り、どこにも結ばれていません（{'・'.join(docs[:6])}{'…' if len(docs) > 6 else ''}）。"
+                        "転記では【一部未決】として運ばれ、実装できません。設計工程の出口も通りません",
+                        "設計の相棒に「未決の行を片付けて」と頼む。相棒は `python3 scripts/design/undecided.py` の一覧をまとまりに分け、"
+                        "進め方の案（順番・前提）と、まとまりごとの片付け方（業務の判断は（案）か【業務の決定】の issue、技術は自分で決める、"
+                        "後の工程は「（後で決める: #n）」）を PR かコメントで出す。人は業務の判断だけに答える"))
     impl = review_record.implemented_lines(DESIGN) if catalog.design_files(DESIGN) else []
     if impl:
         sample = "、".join(lid for lid, _, _ in impl[:5]) + ("…" if len(impl) > 5 else "")
@@ -326,9 +335,10 @@ def deferred_to_exit():
     return sorted(out)
 
 
-def gate_todos(gate, exit_, states, stale, deferred=()):
+def gate_todos(gate, exit_, states, stale, deferred=(), loose=0):
     """一括のとき、設計工程の出口を通るまで実装を止める。(案内, 実装を止めるか)
-    deferred: 点検で「後で決める」にした issue のうち、関門が設計工程の出口のもの"""
+    deferred: 点検で「後で決める」にした issue のうち、関門が設計工程の出口のもの
+    loose: issue に結んでいない未決の行の数"""
     if gate != "一括" or exit_:
         return [], False
     later = ("点検で「後で決める（設計工程の出口）」にした issue（" + "・".join(f"#{n}" for n in deferred) + "）も閉じる。") if deferred else ""
@@ -338,10 +348,11 @@ def gate_todos(gate, exit_, states, stale, deferred=()):
             left[s] = left.get(s, 0) + 1
     why = (f"関門の単位が「一括」なので、設計工程の出口を通るまで実装の issue を勧めません（{GATE_FILE}）。"
            "出口の条件は harness/quality.md の「設計工程の出口」")
-    if not states or left or stale:
-        shown = "・".join([f"{s} {n} 件" for s, n in sorted(left.items())] + ([f"転記待ち {len(stale)} 件"] if stale else []))
+    if not states or left or stale or loose:
+        shown = "・".join([f"{s} {n} 件" for s, n in sorted(left.items())] + ([f"転記待ち {len(stale)} 件"] if stale else [])
+                          + ([f"結んでいない未決の行 {loose} 行"] if loose else []))
         return [Todo(79, "社員", "設計工程の出口まで" + (f"：{shown}" if shown else "：設計書がまだありません"), why,
-                     "上の案内（（案）を確かめる・必須の見出しを埋める・転記する）を進める。業務の決定の issue（【業務の決定】）も"
+                     "上の案内（（案）を確かめる・必須の見出しを埋める・未決の行を片付ける・転記する）を進める。業務の決定の issue（【業務の決定】）も"
                      "すべて閉じる。" + later + "全部そろうと「設計工程の出口を判定して記録する」に変わる")], True
     return [Todo(79, "案件リーダー", "設計工程の出口を判定して記録する",
                  "書類はすべて完了し、転記も済んでいます。" + why,
@@ -477,7 +488,8 @@ def local_state(busy=None, busy_prs=None):
     waiting = report.undecided_reqs(ROOT) | report.proposal_reqs(ROOT)
     # 関門の単位が一括なら、設計工程の出口を通るまで実装の issue を勧めない
     gate, exit_ = design_gate(ROOT)
-    more, hold = gate_todos(gate, exit_, states, stale, deferred_to_exit())
+    loose = [r for r in catalog.undecided_lines(DESIGN) if not r[3]] if cat and catalog.design_files(DESIGN) else []
+    more, hold = gate_todos(gate, exit_, states, stale, deferred_to_exit(), len(loose))
     todos += more
     if hold:
         waiting = set(reqs)

@@ -227,5 +227,19 @@ no "転記の PR が開いている統合先は案内しない" "転記のワー
 printf '# S-22-001 処理設計書：予約取消\n\n## D-03002 相関チェック\n\n- [1] （実装）大人人数は1人以上\n' > "$w/docs/design/S-22-001_予約取消.md"
 check "（実装）の行の抜き取りを案内する" "「（実装）」と言い切った 1 行を抜き取りで確かめる" "$(run --local)"
 
+# issue に結んでいない未決の行は、相棒に片付けさせ、出口の残りにも数える
+printf '# S-22-001 処理設計書：予約取消\n\n## D-03002 相関チェック\n\n- [1] 取消の期限は未決\n- [2] 取消料の端数は未決（後で決める: #37）\n' > "$w/docs/design/S-22-001_予約取消.md"
+out=$(run --local)
+check "結んでいない未決の行を相棒に片付けさせる" "issue に結んでいない未決の行 1 行を片付ける（まとまりと進め方の案を出す）" "$out"
+check "頼み方を示す" "設計の相棒に「未決の行を片付けて」と頼む" "$out"
+out=$(cd "$ROOT/scripts/report" && TAZUNA_ROOT="$w" python3 -c "
+import next
+t, hold = next.gate_todos('一括', '', {'S-11-001': ('方式設計書', '完了')}, [], [], 3)
+print(hold, t[0].what)" 2>&1)
+check "結んでいない未決が残れば出口に進まない" "True 設計工程の出口まで：結んでいない未決の行 3 行" "$out"
+out=$(TAZUNA_ROOT="$w" python3 "$ROOT/scripts/design/undecided.py" --all)
+check "一覧は結んだ行に issue を添える" "S-22-001/D-03002/2 相関チェック（#37）" "$out"
+check "一覧は数を出す" "未決の行 2 行（issue に結んでいない 1 行）" "$out"
+
 echo "next: ${pass} 件成功 / ${fail} 件失敗"
 [ "$fail" -eq 0 ]
