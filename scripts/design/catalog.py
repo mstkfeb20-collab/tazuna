@@ -309,3 +309,9 @@ def decided_text(text):
 def accounts(cell):
     """担当の欄（「@yamada、suzuki」など）を、@ 付きのアカウントのリストにする"""
     return ["@" + a.lstrip("@") for a in split(cell) if a.lstrip("@")]
+
+
+# 決まっていないことが書かれた行（「保持期間は要確認」など）。「業務データ要確認」のような名前の一部は拾わない。
+# Lint は警告し、転記は行に【一部未決】を付けて要件の「未決」にも載せる
+UNDECIDED = re.compile(r"(?:は|が|を|も|、)要確認|要検討|未定(?!義)|未決(?!定)|TBD|TODO|後で決める")
+PARTIAL = "【一部未決】"
