@@ -32,7 +32,6 @@ REF = "docs/design/ID設計.xlsx（書き出しは ID設計.md）"
 errors = 0
 upstream = None  # 上流の本文（業務の判断の網が使う）。docs/upstream がなければ網の値の判定はしない
 # 決まっていないことを書いただけの行（「保持期間は要確認」など）。「業務データ要確認」のような名前の一部は拾わない
-UNDECIDED = re.compile(r"(?:は|が|を|も|、)要確認|要検討|未定(?!義)|未決(?!定)|TBD|TODO|後で決める")
 
 
 def error(where, what, why, fix, ref=REF):
@@ -48,6 +47,8 @@ def warn(where, what):
 FILE_RE = re.compile(r"^(S-\d{2})-(\d{3})_.+\.md$")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "design"))
 import catalog  # noqa: E402
+
+UNDECIDED = catalog.UNDECIDED
 import business_net  # noqa: E402
 
 
