@@ -21,7 +21,7 @@ mkdir -p "$w/p/docs/requirements"
 printf '## REQ-22001 予約取消\n' > "$w/p/docs/requirements/S-22-001_予約取消.md"
 printf '## REQ-22002 取消一覧\n' > "$w/p/docs/requirements/S-22-002_取消一覧.md"
 out=$(cd "$w/p" && TAZUNA_ROOT="$w/p" TAZUNA_PLATFORM=gitlab python3 "$ROOT/scripts/report/next.py" 2>&1)
-check "MR と issue の数" "開いている MR 6 件・issue 3 件" "$out"
+check "MR と issue の数" "開いている MR 6 件・issue 5 件" "$out"
 check "下書きの MR は待つ" "MR !1 は作業中（下書き）" "$out"
 check "CI が落ちた MR" "MR !2 の CI が失敗している" "$out"
 check "答えていない質問だけ数える" "MR !3 の質問に答える（1 件）" "$out"
@@ -37,6 +37,21 @@ nocheck "GitHub の承認の手順を出さない" "Approve and run workflows" "
 check "最後の転記のジョブが失敗した統合先を案内する" "転記のジョブが失敗している（main）" "$out"
 check "転記の失敗はトークンの設定を案内する" "TAZUNA_GITLAB_TOKEN" "$out"
 nocheck "あとで成功した統合先は案内しない" "転記のジョブが失敗している（develop）" "$out"
+check "業務の確認が期限切れの担当を出す" "@sato の業務の確認が期限（2026-01-01）を過ぎている（残り 1 行・#10）" "$out"
+check "担当ごとの残りを出す" "業務の確認（担当ごとの残り）: @sato 1 行（期限切れ）、田中 1 行" "$out"
+check "担当者のない業務の確認は手で割り当てさせる" "#11（田中 の業務の確認）に担当者を手で割り当てる" "$out"
+# 担当ごとの（案）の issue を作る・更新する（GitLab は担当者を ID、期限を due_date で渡す）
+: > "$w/writes"
+(cd "$w/p" && TAZUNA_ROOT="$w/p" TAZUNA_PLATFORM=gitlab python3 -c "
+import sys; sys.path.insert(0, '$ROOT/scripts/design')
+import owners
+h = owners.Hub('$w/p')
+print(h.save(None, owners.Who('@suzuki', account='@suzuki'), 'body', '2026-12-20'), h.save(10, owners.Who('@sato', account='@sato'), 'body2'))")
+wr=$(cat "$w/writes")
+check "GitLab に issue を作る" '"method": "POST", "path": "/api/v4/projects/42/issues"' "$wr"
+check "担当者は ID で渡す" '"assignee_ids": [7]' "$wr"
+check "期限は due_date" '"due_date": "2026-12-20"' "$wr"
+check "既存の issue は更新する" '"method": "PUT", "path": "/api/v4/projects/42/issues/10"' "$wr"
 # 複数人の進み具合: MR が触っている設計書は、下書きなら執筆中、そうでなければレビュー中
 out=$(cd "$ROOT/scripts/report" && TAZUNA_PLATFORM=gitlab python3 -c '
 import changes

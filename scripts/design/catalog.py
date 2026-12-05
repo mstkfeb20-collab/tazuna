@@ -2,8 +2,9 @@
 
 原本は Excel。人は Excel だけを直す。
   機能一覧   … 人が書く。機能と、それを作る画面・ジョブ・IF・帳票（テーブルは DDL から。書類一覧のテーブル設計書は db/schema/*.sql ごと）
-  書類一覧   … id_design.py list が機能一覧から作る。人は「作成」（書く・書かない）と理由だけを付ける
+  書類一覧   … id_design.py list が機能一覧から作る。人は「作成」（書く・書かない）と理由、担当（書く人・確認する人。GitHub / GitLab のアカウント）を付ける
   （進捗・網羅状況は id_design.py progress が .tazuna-local/進捗.xlsx に出す。ここには書かない）
+  担当者     … 人が書く。書類一覧の担当欄に書いた名前（人・グループ）と、GitHub / GitLab のアカウントの対応（任意）
   書類の種類・記載項目・振り分け表 … 型。案件で育ててよい
 書き出し（ID設計.md）は、PR で差分を読むためと、Lint・転記ツールが Excel なしで読むためのもの。
 id_design.py export で作り、Lint（COMMON-009）が Excel と食い違っていないかを確かめる。
@@ -21,10 +22,11 @@ LAYER = {"共通設計": "共通", "開発・運用": "共通", "機能別設計
 # 書き出しの表（セクション名, 列）。この順に書き、この列名で読む
 TABLES = [
     ("機能一覧", ["機能", "画面", "ジョブ", "IF", "帳票", "説明"]),
-    ("書類一覧", ["書類実体ID", "書類ID", "書類名", "名前", "機能", "作成", "理由"]),
+    ("書類一覧", ["書類実体ID", "書類ID", "書類名", "名前", "機能", "作成", "理由", "書く人", "確認する人"]),
     ("書類の種類", ["書類ID", "書類名", "区分", "作る単位", "目的", "主な読み手", "書く人", "承認する人", "役割", "状態", "もと"]),
     ("記載項目", ["書類ID", "項番", "設計項目", "記載", "この書類で書くこと"]),
     ("設計項目", ["項番", "観点", "設計項目", "性質", "機械検査", "業務承認", "記述の型", "決めること", "例", "型で用意済み"]),
+    ("担当者", ["名前", "種類", "アカウント", "代表"]),
 ]
 
 
@@ -56,6 +58,7 @@ def read_excel(path):
     data["書類の種類"] = rows("書類の種類", TABLES[2][1])
     data["記載項目"] = [r for r in rows("記載項目", ["書類ID", "項番", "設計項目", "記載", "この書類で書くこと"]) if r["書類ID"]]
     data["設計項目"] = rows("振り分け表", TABLES[4][1])
+    data["担当者"] = rows("担当者", TABLES[5][1]) if "担当者" in wb.sheetnames else []
     return data
 
 
@@ -73,9 +76,17 @@ def cell(v):
     return (v or "").replace("|", "｜").replace("\n", " ")
 
 
+# 書き出しで、どの行も空なら列ごと省く列（後から足した列。取り込んだだけの案件で書き出しが食い違わないように）
+OPTIONAL = {"書類一覧": ("書く人", "確認する人")}
+OPTIONAL_TABLES = ("担当者",)  # 行がなければ節ごと省く
+
+
 def render_snapshot(data):
     out = [HEADER]
     for name, cols in TABLES:
+        if name in OPTIONAL_TABLES and not data.get(name):
+            continue
+        cols = [c for c in cols if c not in OPTIONAL.get(name, ()) or any(r.get(c) for r in data.get(name, []))]
         out += [f"## {name}", "", "| " + " | ".join(cols) + " |", "| " + " | ".join("---" for _ in cols) + " |"]
         for r in data.get(name, []):
             out.append("| " + " | ".join(cell(r.get(c, "")) for c in cols) + " |")
@@ -293,3 +304,8 @@ def decided_text(text):
         if text.startswith(mark):
             return text[len(mark):].strip()
     return text
+
+
+def accounts(cell):
+    """担当の欄（「@yamada、suzuki」など）を、@ 付きのアカウントのリストにする"""
+    return ["@" + a.lstrip("@") for a in split(cell) if a.lstrip("@")]

@@ -34,6 +34,11 @@ ISSUES = [
     {"iid": 7, "title": "REQ-22001 予約取消", "description": "", "assignees": []},
     {"iid": 8, "title": "REQ-22002 取消一覧", "description": "", "assignees": []},
     {"iid": 9, "title": "REQ-22003 取消通知", "description": "", "assignees": [{"username": "sato"}]},
+    {"iid": 10, "title": "【業務の確認】@sato の（案）", "assignees": [{"username": "sato"}], "due_date": "2026-01-01",
+     "description": "<!-- tazuna:proposals @sato -->\n\n- [x] `S-22-001/D-03002/1` 相関チェック: 大人は1人以上\n"
+                    "- [ ] `S-22-001/D-03002/2` 相関チェック: 大人は9人まで\n"},
+    {"iid": 11, "title": "【業務の確認】田中 の（案）", "assignees": [],
+     "description": "<!-- tazuna:proposals 田中 -->\n\n- [ ] `S-22-002/D-03002/1` 相関チェック: ログインIDは必須\n"},
 ]
 NOTES = {  # 2ページに分ける（先頭ページにはレポートのメモがない）
     "1": [{"id": 100, "body": "ふつうのコメント"}],
@@ -78,6 +83,8 @@ class H(BaseHTTPRequestHandler):
         if u.path.startswith(f"{P}/merge_requests/"):
             n = int(u.path.rsplit("/", 1)[1])
             return self.send(dict(MRS[n - 1], **ONE[n]))
+        if u.path == "/api/v4/users":
+            return self.send([{"id": 7, "username": q.get("username", [""])[0]}])
         if u.path == f"{P}/issues":
             if "search" in q:
                 return self.send([i for i in ISSUES if q["search"][0] in i["title"]])

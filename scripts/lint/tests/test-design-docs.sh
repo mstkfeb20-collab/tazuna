@@ -197,6 +197,15 @@ if grep -qE "D-04001.*\[1\].*（実装）|\[1\] は「（実装）」" <<<"$out"
 if ! grep -qE "\[(2|3)\] は「（実装）」" <<<"$out"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "NG: 網に掛からない（実装）の行は警告しない"; echo "$out" | grep 実装; fi
 rm -rf "$d"
 
+# 行の途中・表のセルの（案）は数えられないので警告する。「」で囲んだ言及と、行の頭の（案）は黙る
+d=$(mktemp -d)
+printf '# S-15-001 コード定義書：コード定義書\n\n## D-05005 区分値\n\n- [1] （案）性別は男性・女性\n- [2] 返金理由に足す（案）。\n  | 項目 | 物理値（案） |\n- [3] 「（案）」を行の頭に付ける決まり\n' > "$d/S-15-001_コード定義書.md"
+python3 "$SNAP" "$d/ID設計.md" "S-15-001|コード定義書|"
+out=$(TAZUNA_ROOT="$ROOT" python3 "$PY" "$d" 2>&1)
+n=$(grep -c "行の途中に「（案）」" <<<"$out")
+if [ "$n" = 2 ] && grep -q "S-15-001_コード定義書.md:6 : 行の途中" <<<"$out" && grep -q "S-15-001_コード定義書.md:7 : 行の途中" <<<"$out"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "NG: 行の途中・表のセルの（案）だけを警告する（$n 件）"; echo "$out" | grep 途中; fi
+rm -rf "$d"
+
 # ファイル名: 使えない文字と空白だけを除く（英字の s を消さない。テーブル名 reservation・bank_deposit など）
 out=$(python3 -c "import sys; sys.path.insert(0, '$ROOT/scripts/design'); import catalog; print(catalog.file_name('S-16-004', 'reservation'), catalog.file_name('S-16-009', 'bank_deposit'), catalog.file_name('S-22-001', '予約 登録/取消'))")
 [ "$out" = "S-16-004_reservation.md S-16-009_bank_deposit.md S-22-001_予約登録取消.md" ] && { pass=$((pass + 1)); } || { fail=$((fail + 1)); echo "NG: ファイル名から使えない文字と空白だけを除く: $out"; }
