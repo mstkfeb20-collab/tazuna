@@ -16,6 +16,7 @@ import datetime
 import json
 import os
 import re
+import urllib.parse
 import subprocess
 import sys
 
@@ -540,6 +541,9 @@ def github_state(facts):
         gfacts["github"] = "見られません（gh が使えない、またはログインしていない）"
         return todos, gfacts
     issues = [i for i in (gh("repos/{owner}/{repo}/issues?state=open&per_page=100") or []) if "pull_request" not in i]
+    base = [i for i in (gh("repos/{owner}/{repo}/issues?state=all&per_page=100") or [])
+            if "pull_request" not in i and (i.get("title") or "").startswith(FOUNDATION_TITLE)]
+    gfacts["foundation"] = "none" if not base else ("open" if any(i.get("state") == "open" for i in base) else "closed")
     for pr in prs:
         n, title = pr["number"], pr["title"]
         copilot = any(a["login"] == "Copilot" for a in pr.get("assignees") or [])
@@ -630,6 +634,9 @@ def gitlab_state(facts):
         gfacts["gitlab"] = "見られません（TAZUNA_GITLAB_TOKEN か GITLAB_TOKEN に、read_api のトークンを入れてください）"
         return todos, gfacts
     issues = gitlab.api("projects/:id/issues?state=opened&per_page=100", root=ROOT) or []
+    base = [i for i in (gitlab.api("projects/:id/issues?state=all&per_page=100&search=" + urllib.parse.quote(FOUNDATION), root=ROOT) or [])
+            if (i.get("title") or "").startswith(FOUNDATION_TITLE)]
+    gfacts["foundation"] = "none" if not base else ("open" if any(i.get("state") == "opened" for i in base) else "closed")
     for mr in mrs:
         n, title = mr["iid"], mr["title"]
         one = gitlab.api(f"projects/:id/merge_requests/{n}", root=ROOT) or mr
@@ -723,7 +730,138 @@ def owner_todos(gfacts):
     return out
 
 
+FOUNDATION = "土台"
+FOUNDATION_TITLE = "【土台】"
+
+
+def foundation_tasks(cat=None):
+    """土台の作業一覧（共通の書類＝機能に属さない書類から転記した作業一覧のファイル）"""
+    cat = cat or (catalog.load(DESIGN) if os.path.isfile(os.path.join(DESIGN, catalog.SNAPSHOT)) else None)
+    files = sorted({t for _, _, t in report.tasks(ROOT)})
+    if not cat:
+        return []
+    return [t for t in files if os.path.basename(t)[:8] in cat.instances and cat.function_of(os.path.basename(t)[:8]) is None]
+
+
+def req_order(reqs, cat=None):
+    """要件を実装の順に並べる。(並べた要件, {要件: [先に要る要件]})。
+    機能の設計書の行が、ほかの機能の行IDを指していれば、指された機能が先（ほかから使われる機能から）。
+    循環は要件の番号順で切る。同じ段では、ほかから使われる数が多いものを先にする"""
+    cat = cat or (catalog.load(DESIGN) if os.path.isfile(os.path.join(DESIGN, catalog.SNAPSHOT)) else None)
+    if not cat:
+        return sorted(reqs), {}
+    center = {}
+    for r in reqs:
+        m = re.match(r"REQ-(\d{2})(\d{3})$", r)
+        center[r] = cat.function_of(f"S-{m.group(1)}-{m.group(2)}") if m else None
+    deps = {}  # 機能 → 指している別の機能
+    for inst, name in catalog.design_files(DESIGN).items():
+        f = cat.function_of(inst)
+        if not f:
+            continue
+        text = open(os.path.join(DESIGN, name), encoding="utf-8").read()
+        for ref in set(re.findall(r"(S-\d{2}-\d{3})/D-\d{5}", text)):
+            g = cat.function_of(ref) if ref in cat.instances else None
+            if g and g != f:
+                deps.setdefault(f, set()).add(g)
+    # データの依存: CRUD の行（D-05006）で「〜を作成する」テーブルを作る機能は、そのテーブルを使う機能より先
+    try:
+        import gaps
+        known = {t.lower() for t in list(gaps.ddl(ROOT)) + list(gaps.tables(DESIGN))}
+        makers, users = {}, {}
+        for inst, (_, _, live) in gaps.written(DESIGN, cat).items():
+            f = cat.function_of(inst)
+            if not f:
+                continue
+            for _, item, text in live:
+                if item != gaps.CRUD_ITEM:
+                    continue
+                for part in re.split(r"[、。]", text):
+                    names = [w.lower() for w in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", part) if w.lower() in known]
+                    users.setdefault(f, set()).update(names)
+                    if "作成" in part or "登録" in part:
+                        for t in names:
+                            makers.setdefault(t, set()).add(f)
+        for f, ts in users.items():
+            for t in ts:
+                ms = makers.get(t, set())
+                if len(ms) == 1 and f not in ms:  # 作る機能が1つに決まるテーブルだけ（共通の記録は依存にしない）
+                    deps.setdefault(f, set()).add(next(iter(ms)))
+    except Exception:  # noqa: BLE001  CRUD が読めなくても、行の参照だけで並べる
+        pass
+    used = {}
+    for f, gs in deps.items():
+        for g in gs:
+            used[g] = used.get(g, 0) + 1
+    by_func = {}
+    for r in sorted(reqs):
+        by_func.setdefault(center[r], []).append(r)
+    left, done, out = set(by_func), set(), []
+    while left:  # 機能の単位で並べ、同じ機能の要件はまとめて出す
+        ready = [g for g in left if not g or not (deps.get(g, set()) - done - {g})] or [min(left, key=lambda g: by_func[g][0])]
+        ready.sort(key=lambda g: (-used.get(g, 0), by_func[g][0]))
+        g = ready[0]
+        out += by_func[g]
+        left.discard(g)
+        done.add(g)
+    need = {r: sorted({x for g in deps.get(center[r], ()) for x in by_func.get(g, []) if x != r}) for r in reqs}
+    return out, need
+
+
+def impl_todos(unlinked, hold, foundation):
+    """設計の関門を通ったあとの実装の案内。土台（共通の作業一覧）を先に、機能は依存の順に。
+    foundation: 【土台】の issue の状態（"none"・"open"・"closed"。手元では None ＝ 分からない）"""
+    if hold or not unlinked:
+        return [Todo(35, "社員", f"{r} を実装する issue を作る", "要件は決まっているのに、テストも開いている issue もありません",
+                     f"python3 scripts/report/next.py --issue {r} で下書きを作り、範囲を書いて issue にする") for r in unlinked]
+    out = []
+    base = foundation_tasks()
+    if base and foundation in (None, "none"):
+        out.append(Todo(33, "社員", f"土台（共通の作業一覧 {len(base)} 件）を実装する issue を作る",
+                        "方式・データ（DDL）・セキュリティ・共通部品などの共通の作業は、どの要件の issue にも属さず、"
+                        "機能はみなこれに乗ります。先に作らないと、機能ごとにばらばらに作られます"
+                        + ("（手元では issue を見ないので、作り済みなら飛ばす）" if foundation is None else ""),
+                        "python3 scripts/report/next.py --issue 土台 で下書きを作り、タイトルの頭に【土台】を付けて issue にする。"
+                        "閉じるまで、機能の issue は作らない"))
+    if base and foundation == "open":
+        out.append(Todo(36, "—", f"機能の実装 {len(unlinked)} 件は、【土台】の issue が閉じてから",
+                        "土台ができる前に機能を作ると、共通の部品を機能ごとに作ってしまいます",
+                        "【土台】の issue を先に進める"))
+        return out
+    order, need = req_order(unlinked)
+    for k, r in enumerate(order):
+        pre = need.get(r, [])
+        out.append(Todo(35, "社員", f"{r} を実装する issue を作る（{k + 1} 番目）",
+                        "要件は決まっているのに、テストも開いている issue もありません"
+                        + (f"。先に要る機能: {'・'.join(pre)}（その設計書の行を指している）" if pre else "。ほかの機能に頼らない"),
+                        f"python3 scripts/report/next.py --issue {r} で下書きを作り、範囲を書いて issue にする"
+                        + ("（土台のあと）" if base else "")))
+    return out
+
+
+def foundation_draft():
+    tasks = foundation_tasks()
+    schema = sorted(os.path.relpath(p, ROOT) for p in __import__("glob").glob(os.path.join(ROOT, "db", "schema", "*.sql")))
+    return "\n".join([
+        "タイトル: 【土台】共通の作業一覧を実装する", "",
+        "## やること", "", "機能の実装が乗る土台（方式・データ・セキュリティ・共通部品）を作る。機能の画面や処理は作らない。", "",
+        "## 完了条件", "",
+        "下の作業一覧の行がすべて実装され（または PR の本文に「未対応: 行ID（理由）」）、DDL からデータベースを作れて、Lint とテストが通ること。", "",
+        "## 読むもの", "",
+        "1. `AGENTS.md`", *[f"{k}. `{t}`（作業一覧）" for k, t in enumerate(tasks, 2)],
+        *([f"{2 + len(tasks)}. " + "・".join(f"`{s}`" for s in schema) + "（テーブル・列の意味と制約は DDL が正）"] if schema else []), "",
+        "## 範囲", "", "- 範囲内: 作業一覧の行（全機能でそろえる方式・共通部品・データベース・セキュリティ・ログ・メッセージ）",
+        "- 範囲外: 機能ごとの画面・処理（REQ の issue でやる）",
+        "- 作業一覧の行のうち対応しないものは、PR の本文に「未対応: 行ID（理由）」で書く。大きければ、この issue をいくつかの PR に分けてよい。", "",
+        "## 決まりごと", "",
+        "- `docs/requirements/`・`docs/design/ID設計.*`・`docs/domain/invariants.md`・`base-*` スキル・共通 Lint・hooks は編集できない。",
+        "- 設計書に書かれていないことは推測で埋めず、PR に質問として書く。",
+        "- PR には実行したコマンドと結果を貼る。", ""])
+
+
 def issue_draft(req):
+    if req == FOUNDATION:
+        return foundation_draft()
     reqs, specs = report.requirements(ROOT)
     if req not in reqs:
         return f"{req} は docs/requirements/ にありません。転記が済んでいるか確かめてください。\n"
@@ -791,10 +929,7 @@ def main():
         gfacts["unlinked"] = facts.get("untested", [])  # GitHub・GitLab を見ないので、テストのない要件をすべて挙げる
     if not a.local:
         todos += owner_todos(gfacts)
-    for r in gfacts.get("unlinked", []):
-        todos.append(Todo(35, "社員", f"{r} を実装する issue を作る",
-                          "要件は決まっているのに、テストも開いている issue もありません",
-                          f"python3 scripts/report/next.py --issue {r} で下書きを作り、範囲を書いて issue にする"))
+    todos += impl_todos(gfacts.get("unlinked", []), facts.get("design_hold"), None if a.local else gfacts.get("foundation"))
     todos.sort(key=lambda t: t.rank)
 
     docs = facts.get("docs", {})
