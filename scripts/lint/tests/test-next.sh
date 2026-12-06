@@ -241,5 +241,11 @@ out=$(TAZUNA_ROOT="$w" python3 "$ROOT/scripts/design/undecided.py" --all)
 check "一覧は結んだ行に issue を添える" "S-22-001/D-03002/2 相関チェック（#37）" "$out"
 check "一覧は数を出す" "未決の行 2 行（issue に結んでいない 1 行）" "$out"
 
+# 「実装へ」の場面は、テスト仕様に書き戻すよう相棒に出す
+mkdir -p "$w/docs/review"
+printf '種別\t根拠の行ID\t指摘\t扱い\n実装へ\tS-22-001/D-03002/1\t場面A\t\n' > "$w/docs/review/技術の点検.tsv"
+check "実装への場面を書き戻させる" "点検で「実装へ」にした場面 1 件を、次に設計書を直すときテスト仕様に書き戻す" "$(run --local)"
+rm -rf "$w/docs/review"
+
 echo "next: ${pass} 件成功 / ${fail} 件失敗"
 [ "$fail" -eq 0 ]

@@ -21,6 +21,7 @@
   設計・Lint・実行検証・hooks・テスト（業務承認=不要）・人のための設計 → docs/tasks/<処理設計書 or 書類>.md（作業一覧）
   機械で守る項目で業務承認=要の根拠    → 機能別: 要件ファイルの「型・Lint で守る決まり」 / 共通: 候補ファイル
   機能別の書類で、必須の見出しが空のもの → 要件ファイルの「未決」（決まるまで実装しない。決めて書かないなら「該当なし（理由）」）
+  点検で「実装へ」にした場面（docs/review/*.tsv） → 指す行（見出しなら最初の行）の転記先に「点検から（実装で確かめる）」として添える。テスト仕様に書き戻したら（扱い「書き戻した: 行ID」）添えない
   行の中に「未決」「要確認」「TBD」など決まっていない部分がある行 → 行の頭に【一部未決】を付けて運び、機能別の書類なら要件ファイルの「未決」にも載せる（決まっていない部分は実装しない）
   「（案）」で始まる行（AI が仮に置いた判断で、人がまだ確かめていない） で、業務承認が要の見出しにあるもの → 決定としては運ばない。機能別の書類なら要件ファイルの「未決」に案として載せる
   業務承認が不要の見出し（技術と言い切れる見出し）の「（案）」と、「（実装）」で始まる行（AI が実装の都合と言い切った行） → 印を外して決定として運ぶ
@@ -35,6 +36,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import catalog  # noqa: E402
+import review_record  # noqa: E402
 
 ROOT = os.environ.get("TAZUNA_ROOT") or os.getcwd()
 OVER_RE = re.compile(r"\s*\{([^{}]*)\}\s*$")
@@ -101,6 +103,8 @@ def plan(folder):
         return {}, {}, {}
     files = catalog.design_files(folder)
     out, headers, srcs = {}, {}, {}
+    # 点検で「実装へ」にした場面。指す行（見出しなら最初の行）の転記先に添える
+    carry = review_record.impl_items(os.path.dirname(os.path.dirname(os.path.abspath(folder))))
 
     def put(path, inst, body, header):
         out.setdefault(path, {}).setdefault(inst, []).extend(body)
@@ -135,9 +139,16 @@ def plan(folder):
         keyed = [ln if ln[4] else ln[:4] for ln in lines]
         # 未決がないときは以前と同じ形で指紋を取る
         partial = [(lid, cat.items[iid]["設計項目"], text) for lid, text, iid, _, _ in lines if catalog.UNDECIDED.search(text)]
+        notes, seen = {}, set()
+        for lid, _, _, _, _ in lines:
+            head = lid.rsplit("/", 1)[0]
+            notes[lid] = carry.get(lid, []) + ([] if head in seen else carry.get(head, []))
+            seen.add(head)
         srcs[inst] = hashlib.sha1(repr((keyed, func, common) + ((tuple(missing),) if missing else ())
                                        + ((tuple(props),) if props else ())
-                                       + (("一部未決",) if partial else ())).encode()).hexdigest()[:12]
+                                       + (("一部未決",) if partial else ())
+                                       + ((tuple(sorted((k, tuple(v)) for k, v in notes.items() if v)),) if any(notes.values()) else ())
+                                       ).encode()).hexdigest()[:12]
 
         req, spec, cond, basis, cand, know, tasks = [], [], [], [], [], [], {}
         for lid, text, iid, x, att in lines:
@@ -145,6 +156,7 @@ def plan(folder):
                 text = catalog.PARTIAL + text
             main, sub = catalog.destination(x["性質"], x["機械検査"], x["業務承認"])
             more = "".join("\n  " + a if a.strip() else "\n" for a in att.splitlines()) if att else ""
+            more += "".join(f"\n  - 点検から（実装で確かめる）: {n}" for n in notes.get(lid, []))
             entry = f"- {text}（{lid}・{cat.items[iid]['設計項目']}）{more}"
             if main == "テスト" and cat.role(doc) == "テスト仕様":
                 spec.append(entry)

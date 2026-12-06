@@ -229,6 +229,14 @@ def review_todos(prs):
                         "設計の相棒に「未決の行を片付けて」と頼む。相棒は `python3 scripts/design/undecided.py` の一覧をまとまりに分け、"
                         "進め方の案（順番・前提）と、まとまりごとの片付け方（業務の判断は（案）か【業務の決定】の issue、技術は自分で決める、"
                         "後の工程は「（後で決める: #n）」）を PR かコメントで出す。人は業務の判断だけに答える"))
+    carried = review_record.impl_items(ROOT)
+    if carried:
+        n = sum(len(v) for v in carried.values())
+        out.append(Todo(70, "設計の相棒", f"点検で「実装へ」にした場面 {n} 件を、次に設計書を直すときテスト仕様に書き戻す",
+                        "今は転記で行に添えているだけで、テスト仕様にはありません。次の点検でも確かめられず、行が変わると場面が消えます"
+                        "（" + "・".join(sorted(carried)[:5]) + ("…" if len(carried) > 5 else "") + "）",
+                        "次に設計の PR を出すとき、相棒に「実装へにした場面をテスト仕様に書き戻して」と頼む。書き戻したら、点検の記録の"
+                        "扱いを「書き戻した: 行ID」にする（転記で添えるのをやめる）。実装の担当は、それまでは添えてある場面をテストで確かめる"))
     impl = review_record.implemented_lines(DESIGN) if catalog.design_files(DESIGN) else []
     if impl:
         sample = "、".join(lid for lid, _, _ in impl[:5]) + ("…" if len(impl) > 5 else "")

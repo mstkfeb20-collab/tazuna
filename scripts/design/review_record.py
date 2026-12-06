@@ -15,6 +15,8 @@
       受け入れる: 理由（決めた人・日付）            … やらないと決めて閉じる
       後で決める: #issue（関門）                   … 本当に後回し。関門は 設計工程の出口・実装の前・結合試験の前 のどれか
       実装へ: 行ID（テストの観点を書いた S-26 の行）  … 仕組みの細部の話なので実装で決め、テストで確かめる。保証とテストの観点は設計書にある
+                                                     （場面は転記が行ID の転記先に「点検から（実装で確かめる）」として添える）
+      書き戻した: 行ID                               … 「実装へ」の場面をテスト仕様の行（行ID）に書き戻した。転記で添えるのをやめる
     「後で決める」は、関門までに issue を閉じる。設計工程の出口の関門は案内役が出口の判定で数える
   - 質問の行は、「扱い」に「issue: #番号」がある（業務の決定は issue で追う）
   - 業務承認が要の見出しに「（案）」の行が残っていない（AI が仮に置いた業務の判断を、人が確かめて「（案）」を外してある）
@@ -266,4 +268,31 @@ def implemented_lines(design):
             it = cat.items.get(under) or {}
             if num is not None and text.startswith(catalog.IMPLEMENTED) and it.get("業務承認") == "要":
                 out.append((catalog.line_id(inst, under, num), it.get("設計項目", ""), text[len(catalog.IMPLEMENTED):].strip()))
+    return out
+
+
+LINE_ID = re.compile(r"S-\d{2}-\d{3}/D-\d{5}(?:/\d+)?")
+FOLDED = re.compile(r"^書き戻した[:：]")
+
+
+def impl_items(root):
+    """点検で「実装へ」にした場面（種別「実装へ」の行と、扱いを「実装へ: 行ID」にした行）。{行ID か 見出しID: [場面]}。
+    テスト仕様に書き戻した行（扱い「書き戻した: 行ID」）は除く。転記がこの場面を、指す行の転記先に添える"""
+    out = {}
+    for k in KINDS.values():
+        _, rows = read_record(os.path.join(root, k["record"]))
+        for r in rows:
+            a = r["扱い"]
+            if FOLDED.match(a):
+                continue
+            if r["種別"] == "実装へ":
+                ids = LINE_ID.findall(r["根拠の行ID"])
+                note = r["指摘"]
+            elif IMPL_RE.match(a):
+                ids = [i for i in LINE_ID.findall(a) if i.startswith("S-26-")]
+                note = r["指摘"] + "（" + re.sub(r"^実装へ[:：]\s*", "", a) + "）"
+            else:
+                continue
+            if ids:
+                out.setdefault(ids[0], []).append(note)
     return out
