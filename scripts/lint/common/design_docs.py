@@ -146,6 +146,11 @@ def main():
                 continue
             lid = catalog.line_id(inst, under, num)
             it = cat.items.get(under) or {}
+            for ref in re.findall(r"（廃止。?\[(\d+)\]で置き換え", text):  # 置き換え先の行がないと、決まりが消える
+                if not any(u == under and str(m) == ref for _, m, _, u in lines):
+                    error(where, f"[{num}] は [{ref}] で置き換えたと書いていますが、同じ見出しに [{ref}] の行がありません",
+                          "廃止した行の中身が、どこにも残らなくなります（テスト仕様なら、確かめるテストが消えます）",
+                          f"同じ見出しに [{ref}] の行を足すか、置き換え先の番号を直してください")
             if text.startswith(catalog.PROPOSAL) and it.get("業務承認") != "要":
                 warn(where, f"[{num}] は技術と言い切れる見出し（{it.get('設計項目', '')}。業務承認=不要）なのに「（案）」が付いています。"
                      "この見出しは AI が決めてよいので、「（案）」を外してください（付けても人には回らず、決まったこととして転記されます）")

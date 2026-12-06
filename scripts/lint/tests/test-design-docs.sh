@@ -206,6 +206,14 @@ n=$(grep -c "行の途中に「（案）」" <<<"$out")
 if [ "$n" = 2 ] && grep -q "S-15-001_コード定義書.md:6 : 行の途中" <<<"$out" && grep -q "S-15-001_コード定義書.md:7 : 行の途中" <<<"$out"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "NG: 行の途中・表のセルの（案）だけを警告する（$n 件）"; echo "$out" | grep 途中; fi
 rm -rf "$d"
 
+# 置き換え先の行がない廃止はエラー
+d=$(mktemp -d)
+printf '# S-11-001 方式設計書：方式設計書\n\n## D-06007 ロックの順序\n\n- [1] （廃止。[3]で置き換え）予約、在庫の順\n- [2] （廃止。[4]で置き換え）在庫、予約の順\n- [4] 出発日、予約の順\n' > "$d/S-11-001_方式設計書.md"
+python3 "$SNAP" "$d/ID設計.md" "S-11-001|方式設計書|"
+out=$(TAZUNA_ROOT="$ROOT" python3 "$PY" "$d" 2>&1)
+if grep -qF "[1] は [3] で置き換えたと書いていますが" <<<"$out" && ! grep -qF "[2] は [4] で置き換えた" <<<"$out"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "NG: 置き換え先がない廃止だけをエラーにする"; echo "$out" | grep 置き換え; fi
+rm -rf "$d"
+
 # ファイル名: 使えない文字と空白だけを除く（英字の s を消さない。テーブル名 reservation・bank_deposit など）
 out=$(python3 -c "import sys; sys.path.insert(0, '$ROOT/scripts/design'); import catalog; print(catalog.file_name('S-16-004', 'reservation'), catalog.file_name('S-16-009', 'bank_deposit'), catalog.file_name('S-22-001', '予約 登録/取消'))")
 [ "$out" = "S-16-004_reservation.md S-16-009_bank_deposit.md S-22-001_予約登録取消.md" ] && { pass=$((pass + 1)); } || { fail=$((fail + 1)); echo "NG: ファイル名から使えない文字と空白だけを除く: $out"; }
