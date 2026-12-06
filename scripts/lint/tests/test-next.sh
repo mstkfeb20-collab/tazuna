@@ -50,7 +50,7 @@ printf '## REQ-22001 予約取消\n\n- 完了条件:\n  - 取り消せる\n\n###
 no "（案）の未決が残る要件（土台のあと）は、実装の issue を勧めない" "REQ-22001 を実装する issue を作る" "$(run --local)"
 printf '## REQ-22001 予約取消\n\n- 完了条件:\n  - 取り消せる\n' > "$w/docs/requirements/S-22-001_予約取消.md"
 out=$(run --local)
-check "テストのない要件は、issue を作る" "**REQ-22001 を実装する issue を作る**" "$out"
+check "テストのない要件は、issue を作る" "**REQ-22001 を実装する issue を作る" "$out"
 # 関門の単位が一括なら、設計工程の出口を通るまで実装の issue を勧めない
 printf '関門: 一括\n出口:\n' > "$w/harness/design-gate.txt"
 out=$(run --local)
@@ -58,7 +58,7 @@ no "一括では、出口の前は実装の issue を勧めない" "REQ-22001 �
 check "一括では、出口までの残りを出す" "**設計工程の出口まで" "$out"
 check "一括で出口の前なら、段階は設計" "## 今の段階: 設計（設計工程の出口の前）" "$out"
 printf '関門: 一括\n出口: 2026-12-20 承認 山田\n' > "$w/harness/design-gate.txt"
-check "出口を記録したら、実装の issue を勧める" "**REQ-22001 を実装する issue を作る**" "$(run --local)"
+check "出口を記録したら、実装の issue を勧める" "**REQ-22001 を実装する issue を作る" "$(run --local)"
 rm "$w/harness/design-gate.txt"
 no "ファイルがなければ一括（出口の前は実装を勧めない）" "REQ-22001 を実装する issue を作る" "$(run --local)"
 printf '関門: 機能ごと\n' > "$w/harness/design-gate.txt"
@@ -246,6 +246,32 @@ mkdir -p "$w/docs/review"
 printf '種別\t根拠の行ID\t指摘\t扱い\n実装へ\tS-22-001/D-03002/1\t場面A\t\n' > "$w/docs/review/技術の点検.tsv"
 check "実装への場面を書き戻させる" "点検で「実装へ」にした場面 1 件を、次に設計書を直すときテスト仕様に書き戻す" "$(run --local)"
 rm -rf "$w/docs/review"
+
+# 実装の順: 土台（共通の作業一覧）を先に、機能はデータを作る機能・指される機能から
+v=$(mktemp -d); mkdir -p "$v/docs/design" "$v/docs/requirements" "$v/docs/tasks" "$v/db/schema"
+python3 "$SNAP" "$v/docs/design/ID設計.md" "S-11-001|方式設計書|" "S-22-001|予約登録|" "S-22-002|会員登録|" "S-22-003|予約照会|"
+printf 'CREATE TABLE member (member_id BIGINT);\n' > "$v/db/schema/member.sql"
+printf 'CREATE TABLE reservation (reservation_id BIGINT);\n' > "$v/db/schema/reservation.sql"
+printf '# S-22-001 処理設計書：予約登録\n\n## D-05006 CRUD\n\n- [1] memberを参照し、reservationを作成する。\n' > "$v/docs/design/S-22-001_予約登録.md"
+printf '# S-22-002 処理設計書：会員登録\n\n## D-05006 CRUD\n\n- [1] memberを作成する。\n' > "$v/docs/design/S-22-002_会員登録.md"
+printf '# S-22-003 処理設計書：予約照会\n\n## D-05006 CRUD\n\n- [1] reservationを参照する（S-22-001/D-05006/1 で作った予約）。\n' > "$v/docs/design/S-22-003_予約照会.md"
+printf '# 作業一覧\n\n- [ ] トランザクションの境界をそろえる（S-11-001/D-06001/1・トランザクション境界）\n' > "$v/docs/tasks/S-11-001_方式設計書.md"
+out=$(cd "$ROOT/scripts/report" && TAZUNA_ROOT="$v" python3 -c "
+import next
+o, need = next.req_order(['REQ-22001', 'REQ-22002', 'REQ-22003'])
+print(o, need['REQ-22003'])
+print(next.foundation_tasks())
+for f in (None, 'open', 'closed'):
+    print(f, [t.what for t in next.impl_todos(['REQ-22003', 'REQ-22001', 'REQ-22002'], False, f)])
+print(next.issue_draft('土台'))" 2>&1)
+check "データを作る機能・指される機能を先に並べる" "['REQ-22002', 'REQ-22001', 'REQ-22003'] ['REQ-22001']" "$out"
+check "土台は共通の書類の作業一覧" "['docs/tasks/S-11-001_方式設計書.md']" "$out"
+check "土台の issue がまだなら先頭に出す" "None ['土台（共通の作業一覧 1 件）を実装する issue を作る', 'REQ-22002 を実装する issue を作る（1 番目）'" "$out"
+check "土台の issue が開いていれば機能の issue を出さない" "open ['機能の実装 3 件は、【土台】の issue が閉じてから']" "$out"
+check "土台の issue が閉じたら依存の順に出す" "closed ['REQ-22002 を実装する issue を作る（1 番目）', 'REQ-22001 を実装する issue を作る（2 番目）', 'REQ-22003 を実装する issue を作る（3 番目）']" "$out"
+check "土台の下書きは作業一覧と DDL を読ませる" "\`docs/tasks/S-11-001_方式設計書.md\`（作業一覧）" "$out"
+check "土台の下書きのタイトル" "タイトル: 【土台】共通の作業一覧を実装する" "$out"
+rm -rf "$v"
 
 echo "next: ${pass} 件成功 / ${fail} 件失敗"
 [ "$fail" -eq 0 ]
