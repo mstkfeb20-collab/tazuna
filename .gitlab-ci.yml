@@ -26,6 +26,7 @@ workflow:
 stages: [verify, report]
 
 variables:
+  TAZUNA_JDK: "17"   # 既定。案件の pom.xml の maven.compiler.release と違うなら、プロジェクトの CI/CD 変数で上書きする
   GIT_DEPTH: "0"   # 向き先のブランチと比べて、消えた行IDを見つけるため
 
 .not-daily: &not-daily
@@ -88,7 +89,7 @@ harness:
 
 build:
   stage: verify
-  image: maven:3.9-eclipse-temurin-17   # pom.xml の maven.compiler.release と合わせる
+  image: maven:3.9-eclipse-temurin-${TAZUNA_JDK}   # pom.xml の maven.compiler.release と合わせる。案件で変えるときは、GitLab のプロジェクトの CI/CD 変数 TAZUNA_JDK を設定する（このファイルは型の取り込みで上書きされる）
   <<: *not-daily
   variables:
     MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository"

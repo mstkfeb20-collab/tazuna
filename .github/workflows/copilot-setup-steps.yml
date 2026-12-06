@@ -22,10 +22,13 @@ jobs:
         with:
           fetch-depth: 0   # 進捗・Lint が比べ先のブランチの履歴を使う
 
+      - name: JDK の版を pom.xml の maven.compiler.release から読む
+        id: jdk
+        run: echo "version=$(sed -n 's:.*<maven.compiler.release>\([0-9][0-9]*\)</maven.compiler.release>.*:\1:p' pom.xml | head -1)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'   # pom.xml の maven.compiler.release と合わせる
+          java-version: ${{ steps.jdk.outputs.version || '17' }}   # 案件の pom.xml に合わせる（読めなければ 17）
           cache: maven
 
       - uses: actions/setup-python@v5
