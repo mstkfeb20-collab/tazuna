@@ -22,6 +22,8 @@ scripts/lint/lib.sh
 scripts/lint/run-all.sh
 scripts/lint/common/*
 scripts/tazuna-update.sh
+scripts/dev/setup.sh
+.devcontainer/devcontainer.json
 harness/GUIDE.md
 harness/design-and-transcription.md
 harness/quality.md

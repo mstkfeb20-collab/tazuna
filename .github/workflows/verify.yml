@@ -70,6 +70,8 @@ jobs:
         run: bash scripts/lint/tests/test-progress.sh
       - name: 設計書の担当の自己テスト
         run: bash scripts/lint/tests/test-owners.sh
+      - name: 作業環境を揃えるスクリプトの自己テスト
+        run: bash scripts/lint/tests/test-dev-setup.sh
 
   build:
     name: ビルドとテスト

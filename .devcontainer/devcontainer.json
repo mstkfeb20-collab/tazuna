@@ -1,0 +1,16 @@
+{
+  // VS Code の Dev Containers・GitHub Codespaces で開いたときの作業環境。
+  // 中身は scripts/dev/setup.sh（JDK は pom.xml の maven.compiler.release に合わせる・Maven・openpyxl・Maven の依存）。
+  // エージェントと CI と同じものを揃えるので、手元・エージェント・CI で JDK の版が食い違わない。
+  "name": "tazuna",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
+  "features": {
+    "ghcr.io/devcontainers/features/python:1": { "version": "3.12" }
+  },
+  "postCreateCommand": "bash scripts/dev/setup.sh",
+  "customizations": {
+    "vscode": {
+      "extensions": ["vscjava.vscode-java-pack", "ms-python.python"]
+    }
+  }
+}

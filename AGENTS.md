@@ -12,6 +12,7 @@
 7. 実装とテストの根拠にするのは、転記先（`docs/requirements/`・`docs/tasks/`）と DDL、それに ID で指された設計書の行だけにする。設計書は背景として読んでよいが、そこから決定を読み取って実装しない。転記先にない決定が要るときは推測せず質問にし、要件の「未決」に載っている見出しは実装もテストもせず PR の本文に「未対応: 行ID（未決）」と書く。頭に【一部未決】が付いた行は、決まっていない部分だけを実装せず「未対応: 行ID（一部未決）」と書く。それでも設計書の行を根拠にしたときは PR の本文に「設計書から: 行ID（理由）」の行で書く。
 
 ## コマンド
+- 作業環境を揃える（作業の最初に1回）: `bash scripts/dev/setup.sh`。JDK（pom.xml の版）・Maven・openpyxl・Maven の依存を揃える。pip install や JDK・Maven の入れ直しを個別にしない。揃わなければ、足りないものを PR に書いて止まる
 - Lint: `scripts/lint/run-all.sh`
 - ビルドとテスト: `mvn -B verify`
 - ID 設計（人か設計エージェントが実行する）: `python3 scripts/design/id_design.py list|scaffold|progress|export`。転記（設計書の変更がマージされると CI が実行し PR を出す。動かないときは人が実行する）: `python3 scripts/design/transcribe.py`

@@ -31,30 +31,7 @@ jobs:
           java-version: ${{ steps.jdk.outputs.version || '17' }}   # 案件の pom.xml に合わせる（読めなければ 17）
           cache: maven
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Python のライブラリ（ID 設計のツールが Excel を読む）
-        # エージェントの作業中の python3 は、setup-python のものとは限らない（OS の /usr/bin/python3 のことがある）。
-        # どちらで動いても読めるよう、両方に入れて確かめる（入っていないと Lint の COMMON-009 が失敗する）
-        run: |
-          pip install openpyxl
-          sudo apt-get update -q && sudo apt-get install -y -q python3-openpyxl
-          python3 -c 'import openpyxl'
-          /usr/bin/python3 -c 'import openpyxl'
-          echo "python3: $(command -v python3)"
-
-      - name: Maven の依存ライブラリとプラグインを取っておく
-        # プラグインは版まで指定する（短い名前 dependency: は、取得に失敗したとき「プラグインが見つからない」になる）。
-        # Maven Central への取得が一時的に失敗することがあるので、3回まで取り直す。
-        # テストまで一度動かして、テスト実行用のプラグインも取る。ここではテストの失敗と、単体のゲート
-        # （分岐カバレッジ・ミューテーション・セキュリティの静的解析）の基準割れでは止めない（プラグインを取るのが目的）
-        run: |
-          for i in 1 2 3; do
-            mvn -B -q org.apache.maven.plugins:maven-dependency-plugin:3.8.1:go-offline \
-              && mvn -B -q verify -Dmaven.test.failure.ignore=true -Djacoco.haltOnFailure=false \
-                   -Dtazuna.mutation.min=0 -Dspotbugs.failOnError=false && exit 0
-            echo "Maven の取得に失敗しました（${i} 回目）。30秒後に取り直します"; sleep 30
-          done
-          exit 1
+      - name: 作業環境を揃える（JDK・Maven・openpyxl・Maven の依存）
+        # エージェントが作業の最初に実行するのと同じスクリプト（AGENTS.md）。ここで済ませておけば、作業中は揃っていると表示されるだけ。
+        # セッションによってはこの準備の段階が走らないことがあるので、準備をこのファイルだけに頼らない。
+        run: bash scripts/dev/setup.sh

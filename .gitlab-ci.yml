@@ -82,6 +82,7 @@ harness:
     - bash scripts/lint/tests/test-tazuna-update.sh
     - bash scripts/lint/tests/test-progress.sh
     - bash scripts/lint/tests/test-owners.sh
+    - bash scripts/lint/tests/test-dev-setup.sh
   artifacts:
     when: always
     paths: [lint-result.txt]
