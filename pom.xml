@@ -52,6 +52,10 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
         <version>3.5.2</version>
+        <configuration>
+          <!-- テストを毎回ランダムな順番で流す。順番に頼るテスト（ほかのテストが残した行を数えるなど）を、手元で先に見つける -->
+          <runOrder>random</runOrder>
+        </configuration>
       </plugin>
 
       <!-- 分岐カバレッジ（JaCoCo）。下限を割ると mvn verify が失敗する。レポート: target/site/jacoco/ -->
