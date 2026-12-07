@@ -237,20 +237,37 @@ def body_lines(body, label):
         if line.strip().startswith("```"):
             fence = not fence
             continue
-        if not fence and re.match(rf"^[ \t]*{label}[:：]", line):
+        if not fence and re.match(rf"^[ \t]*(?:[-*][ \t]+)?{label}[:：]", line):
             out.append(line.split(":", 1)[-1].split("：", 1)[-1].strip())
     return out
+
+
+def unhandled(body):
+    """本文の「未対応: 行ID（理由）」の行（箇条書きの「- 未対応:」も）。{行ID か 見出しID: 理由}"""
+    out = {}
+    for line in body_lines(body, "未対応"):
+        for lid in LID_RE.findall(line) + re.findall(r"S-\d{2}-\d{3}/D-\d{5}(?![/\d])", line):
+            reason = re.sub(rf"^.*?{re.escape(lid)}", "", line).strip(" 　（）()")
+            out[lid] = reason or "（理由なし）"
+    return out
+
+
+def unhandled_kind(reason):
+    """未対応の理由から行き先を分ける: 未決・運用・機能・その他"""
+    if re.search(r"未決", reason):
+        return "未決"
+    if re.search(r"基盤|運用|インフラ|ロードバランサ", reason):
+        return "運用"
+    if re.search(r"機能|画面|処理|REQ-\d{5}|S-2\d-\d{3}", reason):
+        return "機能"
+    return "その他"
 
 
 def pr_report(base, body, surefire_dir=None, lint=None, quality_dir=None):
     reqs, specs = requirements(ROOT)
     refs = test_refs(ROOT)
     targets = [r for line in body_lines(body, "対象要件") for r in REQ_RE.findall(line)]
-    skipped = {}
-    for line in body_lines(body, "未対応"):
-        for lid in LID_RE.findall(line) + re.findall(r"S-\d{2}-\d{3}/D-\d{5}(?![/\d])", line):
-            reason = re.sub(rf"^.*?{re.escape(lid)}", "", line).strip(" 　（）()")
-            skipped[lid] = reason or "（理由なし）"
+    skipped = unhandled(body)
     out = ["## tazuna の PR レポート", ""]
     if not targets:
         out += ["対象要件: なし（要件を実装しない PR）", ""]

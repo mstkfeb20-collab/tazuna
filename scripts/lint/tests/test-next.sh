@@ -273,5 +273,21 @@ check "土台の下書きは作業一覧と DDL を読ませる" "\`docs/tasks/S
 check "土台の下書きのタイトル" "タイトル: 【土台】共通の作業一覧を実装する" "$out"
 rm -rf "$v"
 
+# マージした PR の未対応を行き先ごとに拾う（テスト済み・issue に結んだ・あとで対応したものは外す）
+out=$(cd "$ROOT/scripts/report" && TAZUNA_ROOT="$w" python3 -c "
+import next
+merged = [(10, '- 未対応: S-14-001/D-11008/1（TLS は基盤の範囲）\n- 未対応: S-11-001/D-06001/4（カード決済の順序は機能 S-22-006 の範囲）\n未対応: S-13-001/D-10007/1（ログの保存は運用。#54）\n未対応: S-11-001/D-04012（あとで）\n未対応: S-20-001/D-05009/19（一部未決）'),
+          (11, '対応: S-11-001/D-04012')]
+left = next.open_unhandled(merged)
+print(sorted((k, v[1]) for k, v in left.items()))
+for t in next.unhandled_todos(left): print(t.what)")
+check "行き先を理由で分ける" "[('S-11-001/D-06001/4', '機能'), ('S-14-001/D-11008/1', '運用'), ('S-20-001/D-05009/19', '未決')]" "$out"
+check "基盤・運用は【運用】の issue に結ばせる" "基盤・運用に回した未対応 1 行を【運用】の issue に結ぶ" "$out"
+no "issue 番号を書いた行・あとで対応した行は残りから外す" "S-13-001/D-10007/1" "$out"
+out=$(cd "$ROOT/scripts/report" && python3 -c "
+import report
+print(report.unhandled('- 未対応: S-14-001/D-11008/1（基盤の範囲）\n* 未対応: S-11-001/D-04012（機能 S-22-006 の範囲）'))")
+check "箇条書きの未対応も読む" "'S-14-001/D-11008/1': '基盤の範囲', 'S-11-001/D-04012': '機能 S-22-006 の範囲'" "$out"
+
 echo "next: ${pass} 件成功 / ${fail} 件失敗"
 [ "$fail" -eq 0 ]

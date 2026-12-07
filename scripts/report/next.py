@@ -543,6 +543,8 @@ def github_state(facts):
     issues = [i for i in (gh("repos/{owner}/{repo}/issues?state=open&per_page=100") or []) if "pull_request" not in i]
     base = [i for i in (gh("repos/{owner}/{repo}/issues?state=all&per_page=100") or [])
             if "pull_request" not in i and (i.get("title") or "").startswith(FOUNDATION_TITLE)]
+    gfacts["merged"] = [(p["number"], p.get("body") or "") for p in (gh("repos/{owner}/{repo}/pulls?state=closed&per_page=100") or [])
+                        if p.get("merged_at")]
     gfacts["foundation"] = "none" if not base else ("open" if any(i.get("state") == "open" for i in base) else "closed")
     for pr in prs:
         n, title = pr["number"], pr["title"]
@@ -636,6 +638,8 @@ def gitlab_state(facts):
     issues = gitlab.api("projects/:id/issues?state=opened&per_page=100", root=ROOT) or []
     base = [i for i in (gitlab.api("projects/:id/issues?state=all&per_page=100&search=" + urllib.parse.quote(FOUNDATION), root=ROOT) or [])
             if (i.get("title") or "").startswith(FOUNDATION_TITLE)]
+    gfacts["merged"] = [(m["iid"], m.get("description") or "")
+                        for m in (gitlab.api("projects/:id/merge_requests?state=merged&per_page=100", root=ROOT) or [])]
     gfacts["foundation"] = "none" if not base else ("open" if any(i.get("state") == "opened" for i in base) else "closed")
     for mr in mrs:
         n, title = mr["iid"], mr["title"]
@@ -839,6 +843,61 @@ def impl_todos(unlinked, hold, foundation):
     return out
 
 
+def open_unhandled(merged):
+    """マージした PR の「未対応: 行ID（理由）」のうち、まだ残っているもの。{行ID: (理由, 行き先, PR 番号)}。
+    残っていない: その行IDのテストがある（@Tag）・理由に issue 番号（#n）がある・あとの PR で「対応: 行ID」と書いた"""
+    tested = set(report.test_refs(ROOT))
+    done, out = set(), {}
+    for num, body in sorted(merged):
+        for line in report.body_lines(body, "対応"):
+            done.update(re.findall(r"S-\d{2}-\d{3}/D-\d{5}(?:/\d+)?", line))
+        for lid, reason in report.unhandled(body).items():
+            out[lid] = (reason, report.unhandled_kind(reason), num)
+    return {lid: v for lid, v in out.items()
+            if lid not in tested and lid not in done and not re.search(r"#\d+", v[0])}
+
+
+def unhandled_todos(left):
+    """残っている未対応を、行き先ごとに案内する（未決は後で決める issue で追うので出さない）"""
+    out = []
+    ops = sorted(l for l, v in left.items() if v[1] == "運用")
+    other = sorted(l for l, v in left.items() if v[1] == "その他")
+    if ops:
+        out.append(Todo(40, "案件リーダー", f"基盤・運用に回した未対応 {len(ops)} 行を【運用】の issue に結ぶ",
+                        "アプリの外（基盤・運用）でやることは、誰かに渡さないと誰もやりません（" + "・".join(ops[:4]) + ("…" if len(ops) > 4 else "") + "）",
+                        "python3 scripts/report/next.py --issue 運用 で下書きを作り、基盤・運用の担当に渡す。"
+                        "渡したら、以後の PR の未対応の理由に issue 番号（#n）を書く"))
+    if other:
+        out.append(Todo(41, "案件リーダー", f"行き先の分からない未対応 {len(other)} 行の行き先を決める",
+                        "理由から、機能・基盤・未決のどれに回すかが読めません（" + "・".join(other[:4]) + ("…" if len(other) > 4 else "") + "）",
+                        "機能でやるなら機能の issue に、基盤・運用なら【運用】の issue に結ぶ。直したら、あとの PR の本文に「対応: 行ID」と書く"))
+    return out
+
+
+def merged_bodies():
+    """マージした PR の本文（--issue の下書き用。見られなければ空）"""
+    try:
+        import changes
+        if changes.platform(ROOT) == "gitlab":
+            return [(m["iid"], m.get("description") or "")
+                    for m in (gitlab.api("projects/:id/merge_requests?state=merged&per_page=100", root=ROOT) or [])]
+        return [(p["number"], p.get("body") or "") for p in (gh("repos/{owner}/{repo}/pulls?state=closed&per_page=100") or [])
+                if p.get("merged_at")]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def ops_draft():
+    left = open_unhandled(merged_bodies())
+    ops = sorted((l, v) for l, v in left.items() if v[1] == "運用")
+    return "\n".join([
+        "タイトル: 【運用】アプリの外（基盤・運用）でやること", "",
+        "## やること", "", "実装の PR で「基盤・運用の範囲」として未対応にした行を、基盤・運用の担当が引き受ける。"
+        "アプリの受け持ち分は各 PR で作ってある（なければその PR に戻す）。", "",
+        "## 行", "", *([f"- [ ] `{l}` {v[0]}（PR #{v[2]}）" for l, v in ops] or ["- （今はなし）"]), "",
+        "関門: 結合試験の前", ""])
+
+
 def foundation_draft():
     tasks = foundation_tasks()
     schema = sorted(os.path.relpath(p, ROOT) for p in __import__("glob").glob(os.path.join(ROOT, "db", "schema", "*.sql")))
@@ -862,6 +921,8 @@ def foundation_draft():
 def issue_draft(req):
     if req == FOUNDATION:
         return foundation_draft()
+    if req == "運用":
+        return ops_draft()
     reqs, specs = report.requirements(ROOT)
     if req not in reqs:
         return f"{req} は docs/requirements/ にありません。転記が済んでいるか確かめてください。\n"
@@ -881,6 +942,14 @@ def issue_draft(req):
     schema = sorted(os.path.relpath(p, ROOT) for p in __import__("glob").glob(os.path.join(ROOT, "db", "schema", "*.sql")))
     if cat and tables:  # この機能の CRUD に出てくるテーブルだけ
         schema = [p for p in schema if os.path.splitext(os.path.basename(p))[0].upper() in tables]
+    # ほかの PR（土台など）で「機能の範囲」として未対応にし、この機能を名指ししている行
+    handed = []
+    if cat and center:
+        mine_insts = {i for i in cat.instances if cat.function_of(i) == center}
+        for lid, (reason, kind, num) in sorted(open_unhandled(merged_bodies()).items()):
+            named = set(re.findall(r"S-\d{2}-\d{3}", reason)) | {f"S-{r[4:6]}-{r[6:]}" for r in re.findall(r"REQ-\d{5}", reason)}
+            if kind == "機能" and named & mine_insts:
+                handed.append(f"- `{lid}` {reason}（PR #{num} から）")
     return "\n".join([
         f"## やること", "", "（何を作るか・変えるかを1〜2文で）", "",
         "## 完了条件", "",
@@ -896,6 +965,8 @@ def issue_draft(req):
         f"{4 + len(mine)}. 必要に応じて `docs/domain/`、`docs/conventions.md`。`docs/design/` の設計書は背景として読んでよいが、実装とテストの根拠にはしない（下の決まりごと）", "",
         "## 範囲", "", "- 範囲内: （作業一覧のうち、この issue でやるもの）", "- 範囲外: （やらないもの）",
         "- 作業一覧・テスト仕様の行のうち対応しないものは、PR の本文に「未対応: 行ID（理由）」で書く。", "",
+        *(["## ほかの PR から回された行", "", "前の PR が「この機能の範囲」として未対応にした行。この issue で作り、PR の本文に「対応: 行ID」と書く。", "",
+            *handed, ""] if handed else []),
         "## 決まりごと", "",
         "- `docs/requirements/`・`docs/design/ID設計.*`・`docs/domain/invariants.md`・`base-*` スキル・共通 Lint・hooks は編集できない。変えたいときは PR の説明に提案を書く。",
         "- 設計書に書かれていないことは推測で埋めず、PR に質問として書く。",
@@ -930,6 +1001,8 @@ def main():
     if not a.local:
         todos += owner_todos(gfacts)
     todos += impl_todos(gfacts.get("unlinked", []), facts.get("design_hold"), None if a.local else gfacts.get("foundation"))
+    if "merged" in gfacts:
+        todos += unhandled_todos(open_unhandled(gfacts["merged"]))
     todos.sort(key=lambda t: t.rank)
 
     docs = facts.get("docs", {})
