@@ -15,11 +15,12 @@
 転記先（書類実体ごとに目印で囲んだブロック。作り直すたびに丸ごと置き換え、目印の外の手書きには触らない）:
   機能別・テスト・業務承認=要          → docs/requirements/<処理設計書>.md の「## REQ-ddnnn」の完了条件
   テスト仕様書の、テストに振り分ける行 → 同じ要件ファイルの「## テスト仕様」
-  共通・テスト・業務承認=要            → docs/domain/candidates/design-<書類>.md（不変条件の候補。社員が承認して invariants へ）
+  共通・テスト・業務承認=要            → docs/tasks/<書類>.md の「全機能で守る決まり」（設計書の承認＝出口判定で承認済み。
+                                         土台で仕組みを作り、各機能で守る。以前の転記先 docs/domain/candidates/ に残ったブロックは外す）
   AIへの条件（主・副とも）             → 機能別: 要件ファイルの「実装するときの条件」 / 共通: docs/conventions.md
   知識                                 → docs/domain/background.md
   設計・Lint・実行検証・hooks・テスト（業務承認=不要）・人のための設計 → docs/tasks/<処理設計書 or 書類>.md（作業一覧）
-  機械で守る項目で業務承認=要の根拠    → 機能別: 要件ファイルの「型・Lint で守る決まり」 / 共通: 候補ファイル
+  機械で守る項目で業務承認=要の根拠    → 機能別: 要件ファイルの「型・Lint で守る決まり」 / 共通: 作業一覧の「全機能で守る決まり」
   機能別の書類で、必須の見出しが空のもの → 要件ファイルの「未決」（決まるまで実装しない。決めて書かないなら「該当なし（理由）」）
   点検で「実装へ」にした場面（docs/review/*.tsv） → 指す行（見出しなら最初の行）の転記先に「点検から（実装で確かめる）」として添える。テスト仕様に書き戻したら（扱い「書き戻した: 行ID」）添えない
   行の中に「未決」「要確認」「TBD」など決まっていない部分がある行 → 行の頭に【一部未決】を付けて運び、機能別の書類なら要件ファイルの「未決」にも載せる（決まっていない部分は実装しない）
@@ -46,7 +47,10 @@ END = "<!-- tazuna:design {inst} end -->"
 BLOCK_RE = re.compile(r"<!-- tazuna:design (S-\d{2}-\d{3}) begin src=([0-9a-f]+)[^\n]*-->\n(.*?)\n<!-- tazuna:design \1 end -->", re.S)
 TARGET_DIRS = ["docs/requirements", "docs/tasks", "docs/domain/candidates"]
 TARGET_FILES = ["docs/conventions.md", "docs/domain/background.md"]
-TASK_NAMES = [("設計", "型・API・DB 制約で書けなくする"), ("Lint", "Lint を足す"), ("テスト", "テストを書く（業務承認の要らない振る舞い）"),
+RULES = "決まり"  # 共通の書類の、業務の承認が要る振る舞い（設計書の承認で決まっている）
+RULES_TITLE = "全機能で守る決まり（業務承認済み。土台で仕組みを作り、各機能で守る）"
+CANDIDATE_HEADER = "# 不変条件の候補："
+TASK_NAMES = [(RULES, RULES_TITLE), ("設計", "型・API・DB 制約で書けなくする"), ("Lint", "Lint を足す"), ("テスト", "テストを書く（業務承認の要らない振る舞い）"),
               ("実行検証", "動かして測り、PR に結果を添える"), ("hooks", "hooks で操作を止める"), ("人のための設計", "承認されているか確かめる")]
 
 
@@ -148,6 +152,7 @@ def plan(folder):
                                        + ((tuple(props),) if props else ())
                                        + (("一部未決",) if partial else ())
                                        + ((tuple(sorted((k, tuple(v)) for k, v in notes.items() if v)),) if any(notes.values()) else ())
+                                       + ((RULES,) if common and any(_is_rule(cat, x) for _, _, _, x, _ in lines) else ())
                                        ).encode()).hexdigest()[:12]
 
         req, spec, cond, basis, cand, know, tasks = [], [], [], [], [], [], {}
@@ -161,7 +166,10 @@ def plan(folder):
             if main == "テスト" and cat.role(doc) == "テスト仕様":
                 spec.append(entry)
             elif main == "テスト" and x["業務承認"] == "要":
-                (cand if common else req).append(entry)
+                if common:
+                    tasks.setdefault(RULES, []).append(f"- [ ] {text}（{lid}・{cat.items[iid]['設計項目']}）{more}")
+                else:
+                    req.append(entry)
             elif main == "AIへの条件":
                 cond.append(entry)
             elif main == "知識":
@@ -170,8 +178,8 @@ def plan(folder):
                 tasks.setdefault(main, []).append(f"- [ ] {text}（{lid}・{cat.items[iid]['設計項目']}）{more}")
             if sub == "AIへの条件":
                 cond.append(entry)
-            if sub == "根拠" and main != "テスト":
-                (cand if common else basis).append(entry)
+            if sub == "根拠" and main != "テスト" and not common:
+                basis.append(entry)  # 共通の書類は作業一覧の行そのものが根拠（設計書の承認で決まっている）
 
         if not common and (req or cond or basis or spec or missing or props or partial):
             body = []
@@ -210,11 +218,6 @@ def plan(folder):
                  "設計書を直して転記し直す。目印の中は手で直さない。", ""])
         if common and cond:
             put("docs/conventions.md", inst, [f"## 設計から転記した決まり（{label}）", ""] + cond, ["# 命名・作法", ""])
-        if common and cand:
-            put(f"docs/domain/candidates/design-{inst}_{title}.md", inst,
-                [f"## {label}", "", "社員が各行の判定（承認・却下・保留）を決め、承認したものを invariants.md に「防ぐ層」「担保」付きで移す。", ""]
-                + [e.replace("\n", "　判定: 未\n", 1) if "\n" in e else f"{e}　判定: 未" for e in cand],
-                [f"# 不変条件の候補：{title}", "", "> ID 設計から転記した、システム共通の業務ルールの候補。正本ではない。", ""])
         if know:
             put("docs/domain/background.md", inst, [f"## {label}", ""] + know,
                 ["# 背景知識", "", "> ID 設計から転記した、判断の材料になる事実。守らせるルールではない。", ""])
@@ -228,6 +231,11 @@ def plan(folder):
             put(f"docs/tasks/{home}.md", inst, body[:-1],
                 [f"# 作業一覧：{home_title}", "", "> ID 設計から転記した作業。実装の issue から参照する。", ""])
     return out, headers, srcs
+
+
+def _is_rule(cat, x):
+    main, _ = catalog.destination(x["性質"], x["機械検査"], x["業務承認"])
+    return main == "テスト" and x["業務承認"] == "要"
 
 
 def block_text(inst, src, body):
@@ -287,7 +295,9 @@ def hand_edits(folder, out_root):
         for inst, (src, body) in blocks.items():
             if inst not in srcs or src != srcs[inst]:
                 continue  # 設計が変わった（要転記）か、設計書がない
-            if inst not in want.get(rel, {}) or body != "\n".join(want[rel][inst]):
+            if inst not in want.get(rel, {}):
+                continue  # 転記先が変わった（ツールの更新）。古い場所のブロックは転記で外す（進捗では「要転記」）
+            if body != "\n".join(want[rel][inst]):
                 bad.append((rel, inst))
     return bad
 
@@ -317,9 +327,14 @@ def main():
             for inst in stale:
                 text = re.sub(rf"\n*<!-- tazuna:design {re.escape(inst)} begin.*?<!-- tazuna:design {re.escape(inst)} end -->\n?",
                               "\n", text, flags=re.S)
+            print("外した:", rel, "、".join(stale))
+            if rel.startswith("docs/domain/candidates/") and text.lstrip().startswith(CANDIDATE_HEADER) \
+                    and not BLOCK_RE.search(text) and len([l for l in text.splitlines() if l.strip()]) <= 2:
+                os.remove(full)  # 転記で作った候補ファイルで、中身がなくなった
+                print("消した:", rel)
+                continue
             with open(full, "w", encoding="utf-8") as fp:
                 fp.write(text)
-            print("外した:", rel, "、".join(stale))
     for rel, blocks in sorted(want.items()):
         path = os.path.join(a.out, rel)
         current = open(path, encoding="utf-8").read() if os.path.exists(path) else None

@@ -862,6 +862,12 @@ def unhandled_todos(left):
     out = []
     ops = sorted(l for l, v in left.items() if v[1] == "運用")
     other = sorted(l for l, v in left.items() if v[1] == "その他")
+    base = sorted(l for l, v in left.items() if v[1] == "土台")
+    if base:
+        out.append(Todo(39, "案件リーダー", f"土台に回した未対応 {len(base)} 行を【土台】の issue に結ぶ",
+                        "機能の PR が「仕組みが土台にない」として残した行です。土台で作らないと、どの機能でも守れません（"
+                        + "・".join(base[:4]) + ("…" if len(base) > 4 else "") + "）",
+                        "開いている【土台】の issue に行を足す（閉じていれば --issue 土台 で下書きを作り直す）。作ったら、その PR の本文に「対応: 行ID」と書く"))
     if ops:
         out.append(Todo(40, "案件リーダー", f"基盤・運用に回した未対応 {len(ops)} 行を【運用】の issue に結ぶ",
                         "アプリの外（基盤・運用）でやることは、誰かに渡さないと誰もやりません（" + "・".join(ops[:4]) + ("…" if len(ops) > 4 else "") + "）",
@@ -942,6 +948,10 @@ def issue_draft(req):
     schema = sorted(os.path.relpath(p, ROOT) for p in __import__("glob").glob(os.path.join(ROOT, "db", "schema", "*.sql")))
     if cat and tables:  # この機能の CRUD に出てくるテーブルだけ
         schema = [p for p in schema if os.path.splitext(os.path.basename(p))[0].upper() in tables]
+    # 共通の書類の「全機能で守る決まり」（業務承認済み）。どの機能も守る
+    import transcribe
+    rules = [t for t in foundation_tasks(cat)
+             if transcribe.RULES_TITLE in open(os.path.join(ROOT, t), encoding="utf-8").read()] if cat else []
     # ほかの PR（土台など）で「機能の範囲」として未対応にし、この機能を名指ししている行
     handed = []
     if cat and center:
@@ -962,7 +972,8 @@ def issue_draft(req):
         "1. `AGENTS.md`", f"2. `{f}`（完了条件・テスト仕様・実装するときの条件）",
         *[f"{k}. `{t}`（作業一覧）" for k, t in enumerate(mine, 3)],
         *([f"{3 + len(mine)}. " + "・".join(f"`{s}`" for s in schema) + "（テーブル・列の意味と制約は DDL が正）"] if schema else []),
-        f"{4 + len(mine)}. 必要に応じて `docs/domain/`、`docs/conventions.md`。`docs/design/` の設計書は背景として読んでよいが、実装とテストの根拠にはしない（下の決まりごと）", "",
+        *([f"{4 + len(mine)}. " + "・".join(f"`{t}`" for t in rules) + "の「全機能で守る決まり」（業務承認済み。この機能の画面・処理も守る）"] if rules else []),
+        f"{4 + len(mine) + (1 if rules else 0)}. 必要に応じて `docs/domain/`、`docs/conventions.md`。`docs/design/` の設計書は背景として読んでよいが、実装とテストの根拠にはしない（下の決まりごと）", "",
         "## 範囲", "", "- 範囲内: （作業一覧のうち、この issue でやるもの）", "- 範囲外: （やらないもの）",
         "- 作業一覧・テスト仕様の行のうち対応しないものは、PR の本文に「未対応: 行ID（理由）」で書く。", "",
         *(["## ほかの PR から回された行", "", "前の PR が「この機能の範囲」として未対応にした行。この issue で作り、PR の本文に「対応: 行ID」と書く。", "",
@@ -970,6 +981,7 @@ def issue_draft(req):
         "## 決まりごと", "",
         "- `docs/requirements/`・`docs/design/ID設計.*`・`docs/domain/invariants.md`・`base-*` スキル・共通 Lint・hooks は編集できない。変えたいときは PR の説明に提案を書く。",
         "- 設計書に書かれていないことは推測で埋めず、PR に質問として書く。",
+        *(["- 「全機能で守る決まり」は、土台の仕組みを使って守り、この機能の画面・処理で効いていることをテストで確かめる。仕組みが土台にまだなければ、PR の本文に「未対応: 行ID（土台の範囲）」と書く。"] if rules else []),
         "- 実装とテストの根拠は、上の要件・作業一覧・DDL と、ID で指された設計書の行だけにする。転記先にない設計書の行を根拠にしたときは、PR の本文に「設計書から: 行ID（理由）」の行で書く。",
         "- PR には実行したコマンドと結果を貼る。", ""])
 

@@ -86,7 +86,7 @@ repo-root/
 │  │  └─ S-22-001_予約登録.md など # 設計書（1書類1ファイル。案件で書く）
 │  ├─ requirements/              # 要件・完了条件（REQ-xxx）。ID 設計から転記した分も入る
 │  ├─ domain/                    # 不変条件・用語集・機能一覧
-│  │  └─ candidates/             # 設計書から抽出した候補（承認前）
+│  │  └─ candidates/             # 既存の設計書から抽出した候補（承認前。base-spec-extraction）
 │  ├─ tasks/                     # ID 設計から転記した作業一覧（実装の issue から参照）
 │  ├─ architecture.md
 │  └─ conventions.md
