@@ -288,6 +288,13 @@ out=$(cd "$ROOT/scripts/report" && python3 -c "
 import report
 print(report.unhandled('- 未対応: S-14-001/D-11008/1（基盤の範囲）\n* 未対応: S-11-001/D-04012（機能 S-22-006 の範囲）'))")
 check "箇条書きの未対応も読む" "'S-14-001/D-11008/1': '基盤の範囲', 'S-11-001/D-04012': '機能 S-22-006 の範囲'" "$out"
+out=$(cd "$ROOT/scripts/report" && TAZUNA_ROOT="$w" python3 -c "
+import next
+left = next.open_unhandled([(12, '未対応: S-12-001/D-02015/1（土台の範囲。セッション切れの仕組みがない）')])
+print(sorted((k, v[1]) for k, v in left.items()))
+for t in next.unhandled_todos(left): print(t.what)")
+check "土台の範囲は土台に分ける" "[('S-12-001/D-02015/1', '土台')]" "$out"
+check "土台に回した行は【土台】の issue に結ばせる" "土台に回した未対応 1 行を【土台】の issue に結ぶ" "$out"
 
 echo "next: ${pass} 件成功 / ${fail} 件失敗"
 [ "$fail" -eq 0 ]

@@ -253,9 +253,11 @@ def unhandled(body):
 
 
 def unhandled_kind(reason):
-    """未対応の理由から行き先を分ける: 未決・運用・機能・その他"""
+    """未対応の理由から行き先を分ける: 未決・土台・運用・機能・その他"""
     if re.search(r"未決", reason):
         return "未決"
+    if re.search(r"土台", reason):
+        return "土台"
     if re.search(r"基盤|運用|インフラ|ロードバランサ", reason):
         return "運用"
     if re.search(r"機能|画面|処理|REQ-\d{5}|S-2\d-\d{3}", reason):

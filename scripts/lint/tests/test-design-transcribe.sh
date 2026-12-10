@@ -117,5 +117,22 @@ req="$w/docs/requirements/S-22-001_予約登録.md"
 grep -q '^### 未決（S-22-001 処理設計書）' "$req" && ok || ng "同じ機能の書類を1枚でも書き始めたら、ひな形のままの書類も未決として載せる"
 rm -rf "$w"
 
+# 共通の書類の、業務の承認が要る振る舞いは、作業一覧の「全機能で守る決まり」に入る（候補にはしない）。
+# 以前の版が docs/domain/candidates/ に転記したブロックは外し、空になったファイルは消す。手で直したとは数えない
+w=$(mktemp -d); mkdir -p "$w/docs/design" "$w/docs/domain/candidates"
+python3 "$SNAP" "$w/docs/design/ID設計.md" "S-12-001|画面共通設計書|"
+printf '# S-12-001 画面共通設計書：画面共通設計書\n\n## D-02015 セッション切れの挙動\n\n- [1] セッション切れ時は更新処理を実行せず、ログイン画面へ遷移する\n' > "$w/docs/design/S-12-001_画面共通設計書.md"
+src=$(TAZUNA_ROOT="$w" python3 -c "import sys; sys.path.insert(0,'$ROOT/scripts/design'); import transcribe; print(transcribe.plan('$w/docs/design')[2]['S-12-001'])")
+cand="$w/docs/domain/candidates/design-S-12-001_画面共通設計書.md"
+printf '# 不変条件の候補：画面共通設計書\n\n> ID 設計から転記した、システム共通の業務ルールの候補。正本ではない。\n\n<!-- tazuna:design S-12-001 begin src=%s（scripts/design/transcribe.py が作る。手で直さない） -->\n- 古い候補　判定: 未\n<!-- tazuna:design S-12-001 end -->\n' "$src" > "$cand"
+run --check && ok || ng "転記先が変わっただけのブロックは、手で直したとは数えない"
+[ "$(status S-12-001)" = "要転記" ] && ok || ng "転記先が変わったら要転記（$(status S-12-001)）"
+run
+tasks="$w/docs/tasks/S-12-001_画面共通設計書.md"
+grep -q '^## 全機能で守る決まり' "$tasks" && grep -q -- '- \[ \] セッション切れ時は更新処理を実行せず、ログイン画面へ遷移する（S-12-001/D-02015/1' "$tasks" && ok || ng "共通の業務の決まりは作業一覧の「全機能で守る決まり」に入る"
+[ ! -e "$cand" ] && ok || ng "中身がなくなった候補ファイルは消す"
+[ "$(status S-12-001)" = "済" ] && ok || ng "転記し直したら済（$(status S-12-001)）"
+rm -rf "$w"
+
 echo "design-transcribe: ${pass} 件成功 / ${fail} 件失敗"
 [ "$fail" -eq 0 ]
