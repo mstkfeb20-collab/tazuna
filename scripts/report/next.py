@@ -863,6 +863,12 @@ def unhandled_todos(left):
     ops = sorted(l for l, v in left.items() if v[1] == "運用")
     other = sorted(l for l, v in left.items() if v[1] == "その他")
     base = sorted(l for l, v in left.items() if v[1] == "土台")
+    trial = sorted(l for l, v in left.items() if v[1] == "試験")
+    if trial:
+        out.append(Todo(42, "案件リーダー", f"結合試験に回した未対応 {len(trial)} 行を、試験への引き渡しの issue に結ぶ",
+                        "単体では確かめられないとして残した行です。試験の担当に渡さないと、誰も確かめません（"
+                        + "・".join(trial[:4]) + ("…" if len(trial) > 4 else "") + "）",
+                        "試験への引き渡しの issue（なければ作る）に行を足す。足したら、以後の PR の未対応の理由に issue 番号（#n）を書く"))
     if base:
         out.append(Todo(39, "案件リーダー", f"土台に回した未対応 {len(base)} 行を【土台】の issue に結ぶ",
                         "機能の PR が「仕組みが土台にない」として残した行です。土台で作らないと、どの機能でも守れません（"
@@ -887,8 +893,18 @@ def merged_bodies():
         if changes.platform(ROOT) == "gitlab":
             return [(m["iid"], m.get("description") or "")
                     for m in (gitlab.api("projects/:id/merge_requests?state=merged&per_page=100", root=ROOT) or [])]
-        return [(p["number"], p.get("body") or "") for p in (gh("repos/{owner}/{repo}/pulls?state=closed&per_page=100") or [])
-                if p.get("merged_at")]
+        out = []
+        for p in gh("repos/{owner}/{repo}/pulls?state=closed&per_page=100") or []:
+            if not p.get("merged_at"):
+                continue
+            body = p.get("body") or ""
+            # エージェント（Copilot など）が作った PR は、本文を直せずにコメントへ対応・未対応を書くことがある
+            user = p.get("user") or {}
+            if user.get("type") == "Bot" or "copilot" in (user.get("login") or "").lower():
+                body = report.with_comments(body, [c.get("body") or "" for c in
+                                                   (gh(f"repos/{{owner}}/{{repo}}/issues/{p['number']}/comments") or [])])
+            out.append((p["number"], body))
+        return out
     except Exception:  # noqa: BLE001
         return []
 
@@ -904,11 +920,35 @@ def ops_draft():
         "関門: 結合試験の前", ""])
 
 
+ISSUE_SIZE = 40  # 1つの issue の行の目安。これを超えると、エージェントの1回の作業で終わらず、残りが名前だけの未対応になりやすい
+
+
+def open_task_count(paths):
+    """作業一覧のファイルの、まだ済んでいない行（- [ ]）の数"""
+    n = 0
+    for t in paths:
+        try:
+            n += sum(1 for l in open(os.path.join(ROOT, t), encoding="utf-8") if re.match(r"^\s*-\s*\[ \]", l))
+        except OSError:
+            pass
+    return n
+
+
+def size_note(n, what):
+    """issue が大きいときの注意（下書きの先頭に置く）"""
+    if n <= ISSUE_SIZE:
+        return []
+    return [f"> 注意（下書きを作った人へ）: {what}の行が {n} 行あります（目安 {ISSUE_SIZE} 行まで）。1回の作業で終わらないと、"
+            "残りが行き先のない未対応になりやすいので、作業一覧ごと・仕組みごとにいくつかの issue に分けてから割り当ててください。"
+            "この注意は issue に貼る前に消す。", ""]
+
+
 def foundation_draft():
     tasks = foundation_tasks()
     schema = sorted(os.path.relpath(p, ROOT) for p in __import__("glob").glob(os.path.join(ROOT, "db", "schema", "*.sql")))
     return "\n".join([
         "タイトル: 【土台】共通の作業一覧を実装する", "",
+        *size_note(open_task_count(tasks), "作業一覧"),
         "## やること", "", "機能の実装が乗る土台（方式・データ・セキュリティ・共通部品）を作る。機能の画面や処理は作らない。", "",
         "## 完了条件", "",
         "下の作業一覧の行がすべて実装され（または PR の本文に「未対応: 行ID（理由）」）、DDL からデータベースを作れて、Lint とテストが通ること。", "",
@@ -961,6 +1001,7 @@ def issue_draft(req):
             if kind == "機能" and named & mine_insts:
                 handed.append(f"- `{lid}` {reason}（PR #{num} から）")
     return "\n".join([
+        *size_note(len(same) + open_task_count(mine), "要件と作業一覧"),
         f"## やること", "", "（何を作るか・変えるかを1〜2文で）", "",
         "## 完了条件", "",
         f"`{f}` の要件がすべてテストで確かめられ、Lint とテストが通ること。", "",

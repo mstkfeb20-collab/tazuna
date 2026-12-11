@@ -230,6 +230,24 @@ def check_gaps(cat, folder):
         rel = os.path.relpath(os.path.join(folder, files[inst]), ROOT) if inst in files else lid
         warn(rel, f"{lid}（CRUD）の {name} が、テーブル一覧（S-20 の D-05020）にも DDL の列にもありません。"
                   "テーブルなら S-20 のテーブル一覧に足し、列なら DDL に足し、書き間違いなら直してください")
+    # メッセージID: 設計書で使っている E-xxxxx などが、メッセージの一覧（S-13 の D-10001）にあるか
+    msg_re = re.compile(r"(?<![\w-])([EWIS]-\d{5})(?![\w-])")
+    defined, used = set(), []
+    for inst, (_, _, live) in sorted(w.items()):
+        for lid, item, text in live:
+            if inst.startswith("S-13-") and item == "D-10001":
+                m = re.match(r"\s*([EWIS]-\d{5})", text)
+                if m:
+                    defined.add(m.group(1))
+                continue
+            used += [(lid, inst, mid) for mid in msg_re.findall(text)]
+    if defined:
+        for lid, inst, mid in used:
+            if mid not in defined:
+                rel = os.path.relpath(os.path.join(folder, files[inst]), ROOT) if inst in files else lid
+                error(f"{rel}（{lid}）", f"メッセージ {mid} が、メッセージの一覧（S-13 の D-10001）にありません",
+                      "画面や処理が使う文言が決まっておらず、実装が文言を作ってしまいます",
+                      f"S-13 の D-10001 に「- [n] {mid}「文言」（使う場面）」の行を足すか、番号を直してください")
     nodll, unlisted = gaps.table_vs_ddl(ROOT, folder, w)
     for lid, name in nodll:
         warn(lid, f"テーブル一覧にある {name} の DDL（db/schema/{name}.sql）がまだありません")
