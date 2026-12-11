@@ -86,7 +86,12 @@ def mr_body():
     iid = os.environ.get("CI_MERGE_REQUEST_IID")
     got = api(f"projects/:id/merge_requests/{iid}") if iid else None
     if isinstance(got, dict) and got.get("description") is not None:
-        return got["description"]
+        # 説明を直せないエージェントがメモに書いた「対応」「未対応」の行も読む（古い順）
+        notes = api(f"projects/:id/merge_requests/{iid}/notes?sort=asc&per_page=100") or []
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import report  # noqa: E402
+        return report.with_comments(got["description"], [n.get("body") or "" for n in notes
+                                                          if isinstance(n, dict) and not n.get("system")])
     if os.environ.get("CI_MERGE_REQUEST_DESCRIPTION_IS_TRUNCATED") == "true":
         print("注意: MR の説明が長く、CI の変数では途中までしか読めません。TAZUNA_GITLAB_TOKEN を登録してください", file=sys.stderr)
     return os.environ.get("CI_MERGE_REQUEST_DESCRIPTION", "")

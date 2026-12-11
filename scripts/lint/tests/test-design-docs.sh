@@ -218,5 +218,14 @@ rm -rf "$d"
 out=$(python3 -c "import sys; sys.path.insert(0, '$ROOT/scripts/design'); import catalog; print(catalog.file_name('S-16-004', 'reservation'), catalog.file_name('S-16-009', 'bank_deposit'), catalog.file_name('S-22-001', '予約 登録/取消'))")
 [ "$out" = "S-16-004_reservation.md S-16-009_bank_deposit.md S-22-001_予約登録取消.md" ] && { pass=$((pass + 1)); } || { fail=$((fail + 1)); echo "NG: ファイル名から使えない文字と空白だけを除く: $out"; }
 
+# メッセージID: 設計書で使う E-xxxxx がメッセージの一覧（S-13 の D-10001）になければ止める
+d=$(mktemp -d); mkdir -p "$d/docs/design"
+python3 "$SNAP" "$d/docs/design/ID設計.md" "S-13-001|メッセージ・ログ設計書|" "S-21-001|予約入力|S-22-001" "S-22-001|予約登録|"
+printf '# S-13-001 メッセージ・ログ設計書：メッセージ・ログ設計書\n\n## D-10001 メッセージID・文言\n\n- [1] E-00001「入力内容を確認してください。」（入力エラー）\n' > "$d/docs/design/S-13-001_メッセージ・ログ設計書.md"
+printf '# S-21-001 画面設計書：予約入力\n\n## D-02003 項目の表示・活性条件\n\n- [1] 入力エラーは E-00001、期限切れは E-00012 を表示する\n' > "$d/docs/design/S-21-001_予約入力.md"
+out=$(cd "$d" && TAZUNA_ROOT="$d" python3 "$PY" 2>&1)
+echo "$out" | grep -q 'メッセージ E-00012 が、メッセージの一覧' && ! echo "$out" | grep -q 'メッセージ E-00001' && { pass=$((pass + 1)); } || { fail=$((fail + 1)); echo "NG: 一覧にないメッセージIDを止める: $out"; }
+rm -rf "$d"
+
 echo "design-docs: ${pass} 件成功 / ${fail} 件失敗"
 [ "$fail" -eq 0 ]

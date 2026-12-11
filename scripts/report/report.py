@@ -242,20 +242,61 @@ def body_lines(body, label):
     return out
 
 
+COMMENT_HEAD = "## コメントから（本文を直せなかったときの対応・未対応）"
+COMMENT_LABELS = ("未対応", "対応", "設計書から")
+REPORT_MARK = "<!-- tazuna:"
+
+
+def with_comments(body, comments):
+    """PR の本文に、コメントに書かれた「未対応:」「対応:」「設計書から:」の行を足す（古い順。後の行が前の行に勝つ）。
+    Copilot などが PR の本文を直せず、コメントに書いたときのため。tazuna のレポートのコメントは読まない"""
+    lines = []
+    for c in comments or []:
+        if (c or "").lstrip().startswith(REPORT_MARK):
+            continue
+        fence = False
+        for line in (c or "").splitlines():
+            if line.strip().startswith("```"):
+                fence = not fence
+                continue
+            if not fence and re.match(rf"^[ \t]*(?:[-*][ \t]+)?(?:{'|'.join(COMMENT_LABELS)})[:：]", line):
+                lines.append(line.strip())
+    if not lines:
+        return body or ""
+    return (body or "").rstrip() + "\n\n" + COMMENT_HEAD + "\n\n" + "\n".join(lines) + "\n"
+
+
+def _ids(line):
+    return LID_RE.findall(line) + re.findall(r"S-\d{2}-\d{3}/D-\d{5}(?![/\d])", line)
+
+
 def unhandled(body):
-    """本文の「未対応: 行ID（理由）」の行（箇条書きの「- 未対応:」も）。{行ID か 見出しID: 理由}"""
-    out = {}
-    for line in body_lines(body, "未対応"):
-        for lid in LID_RE.findall(line) + re.findall(r"S-\d{2}-\d{3}/D-\d{5}(?![/\d])", line):
-            reason = re.sub(rf"^.*?{re.escape(lid)}", "", line).strip(" 　（）()")
-            out[lid] = reason or "（理由なし）"
+    """本文の「未対応: 行ID（理由）」の行（箇条書きの「- 未対応:」も）。{行ID か 見出しID: 理由}。
+    後に「対応: 行ID」があれば（コメントから足した行など）、その行は対応済みとして外す"""
+    out, fence = {}, False
+    for raw in (body or "").splitlines():
+        if raw.strip().startswith("```"):
+            fence = not fence
+            continue
+        m = None if fence else re.match(r"^[ \t]*(?:[-*][ \t]+)?(未対応|対応)[:：](.*)$", raw)
+        if not m:
+            continue
+        line = m.group(2).strip()
+        for lid in _ids(line):
+            if m.group(1) == "対応":
+                out.pop(lid, None)
+            else:
+                reason = re.sub(rf"^.*?{re.escape(lid)}", "", line).strip(" 　（）()")
+                out[lid] = reason or "（理由なし）"
     return out
 
 
 def unhandled_kind(reason):
-    """未対応の理由から行き先を分ける: 未決・土台・運用・機能・その他"""
+    """未対応の理由から行き先を分ける: 未決・土台・運用・試験・機能・その他"""
     if re.search(r"未決", reason):
         return "未決"
+    if re.search(r"結合試験|総合試験|試験へ|受入試験|実機", reason):
+        return "試験"
     if re.search(r"土台", reason):
         return "土台"
     if re.search(r"基盤|運用|インフラ|ロードバランサ", reason):
@@ -474,6 +515,15 @@ def daily_report(branch, since):
     return "\n".join(out) + "\n"
 
 
+def _comment_bodies(path):
+    import json
+    try:
+        data = json.loads(read(path) or "[]")
+    except (OSError, ValueError):
+        return []
+    return [d if isinstance(d, str) else (d.get("body") or "") for d in data]
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -483,12 +533,21 @@ def main():
     p.add_argument("--surefire")
     p.add_argument("--lint", choices=["ok", "ng"])
     p.add_argument("--quality")
+    p.add_argument("--comments-file", help="PR のコメント（JSON の配列。各要素は文字列か body を持つ辞書）。対応・未対応の行を本文に足す")
+    p = sub.add_parser("body", help="PR の本文にコメントの対応・未対応の行を足して出す（Lint に渡す本文を作る）")
+    p.add_argument("--body-file", required=True)
+    p.add_argument("--comments-file", required=True)
     p = sub.add_parser("daily")
     p.add_argument("--branch", required=True)
     p.add_argument("--since", default="24 hours ago")
     a = ap.parse_args()
+    if a.cmd == "body":
+        sys.stdout.write(with_comments(read(a.body_file), _comment_bodies(a.comments_file)))
+        return 0
     if a.cmd == "pr":
         body = read(a.body_file) if a.body_file else os.environ.get("TAZUNA_PR_BODY", "")
+        if getattr(a, "comments_file", None):
+            body = with_comments(body, _comment_bodies(a.comments_file))
         sys.stdout.write(pr_report(a.base, body, a.surefire, a.lint, a.quality))
     else:
         sys.stdout.write(daily_report(a.branch, a.since))

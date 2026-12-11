@@ -34,7 +34,10 @@ jobs:
         run: |
           # PR の本文は、起動した時点のものではなく今のものを読む（承認待ちの後に流したとき、エージェントが本文を書き換えた後など）
           if [ -n "$PR_NUMBER" ]; then
-            TAZUNA_PR_BODY=$(gh api "repos/${{ github.repository }}/pulls/$PR_NUMBER" --jq .body 2>/dev/null) || TAZUNA_PR_BODY="$EVENT_BODY"
+            gh api "repos/${{ github.repository }}/pulls/$PR_NUMBER" --jq .body > pr-body.md 2>/dev/null || printf '%s' "$EVENT_BODY" > pr-body.md
+            # 本文を直せないエージェントがコメントに書いた「対応」「未対応」の行も読む
+            gh api --paginate "repos/${{ github.repository }}/issues/$PR_NUMBER/comments" --jq '[.[].body]' 2>/dev/null | jq -s 'add // []' > pr-comments.json || echo '[]' > pr-comments.json
+            TAZUNA_PR_BODY=$(python3 scripts/report/report.py body --body-file pr-body.md --comments-file pr-comments.json)
             export TAZUNA_PR_BODY
           fi
           bash scripts/lint/run-all.sh
@@ -74,6 +77,8 @@ jobs:
         run: bash scripts/lint/tests/test-dev-setup.sh
       - name: Lint の自己テスト（ロックの順と外部キー）
         run: bash scripts/lint/tests/test-lock-order.sh
+      - name: Lint の自己テスト（PR の本文）
+        run: bash scripts/lint/tests/test-pr-body.sh
 
   build:
     name: ビルドとテスト
@@ -139,7 +144,8 @@ jobs:
           LINT: ${{ needs.harness.result == 'success' && 'ok' || 'ng' }}
         run: |
           gh api "repos/${{ github.repository }}/pulls/$PR_NUMBER" --jq .body > pr-body.md
-          python3 scripts/report/report.py pr --base "$BASE_REF" --body-file pr-body.md --surefire surefire-reports --quality quality-reports --lint "$LINT" > report.md
+          gh api --paginate "repos/${{ github.repository }}/issues/$PR_NUMBER/comments" --jq '[.[].body]' | jq -s 'add // []' > pr-comments.json || echo '[]' > pr-comments.json
+          python3 scripts/report/report.py pr --base "$BASE_REF" --body-file pr-body.md --comments-file pr-comments.json --surefire surefire-reports --quality quality-reports --lint "$LINT" > report.md
           cat report.md >> "$GITHUB_STEP_SUMMARY"
           # 同じコメントを更新する（PR に何度も足さない）
           { echo '<!-- tazuna:pr-report -->'; cat report.md; } > comment.md
