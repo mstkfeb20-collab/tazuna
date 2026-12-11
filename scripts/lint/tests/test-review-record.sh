@@ -104,5 +104,30 @@ check ng "整合だけ点検し直して技術が古ければ止める" $PR
 echo "$out" | grep -q '技術の点検の後に設計書が変わっています' && ok || ng "技術の記録が古いことを伝える: $out"
 rm -rf "$w"
 
+# 差分の点検: 日本語のファイル名の設計書を変えた PR を見落とさない。scope が変えた行と参照を出し、stamp --diff が範囲を残す
+w=$(mktemp -d); mkdir -p "$w/docs/design" "$w/docs/review" "$w/docs/tasks"
+python3 "$SNAP" "$w/docs/design/ID設計.md" "S-22-001|予約登録|"
+printf '# S-22-001 処理設計書：予約登録\n\n## D-03002 相関チェック\n\n- [1] 大人人数と子供人数の合計が1人以上であること\n' > "$w/docs/design/S-22-001_予約登録.md"
+printf -- '- [ ] 合計が1人以上（S-22-001/D-03002/1・相関チェック）\n' > "$w/docs/tasks/S-22-001_予約登録.md"
+printf '種別\t根拠の行ID\t指摘\t扱い\n' > "$w/docs/review/設計書の点検.tsv"; cp "$w/docs/review/設計書の点検.tsv" "$w/docs/review/技術の点検.tsv"
+TAZUNA_ROOT="$w" python3 "$PY" stamp >/dev/null; TAZUNA_ROOT="$w" python3 "$PY" stamp --kind 技術 >/dev/null
+git -C "$w" init -q -b main && git -C "$w" add -A && git -C "$w" -c user.email=t@t -c user.name=t commit -qm base
+git -C "$w" checkout -q -b change
+printf -- '- [2] 合計は9人以下であること\n' >> "$w/docs/design/S-22-001_予約登録.md"
+sed -i 's/1人以上であること/1人以上であること（[2]の上限も見る）/' "$w/docs/design/S-22-001_予約登録.md"
+git -C "$w" -c user.email=t@t -c user.name=t commit -qam change
+out=$(cd "$w" && TAZUNA_ROOT="$w" TAZUNA_IS_PR=1 DESIGN_BASE_REF=main python3 "$PY" check 2>&1); rc=$?
+[ $rc -ne 0 ] && echo "$out" | grep -q '差分の点検' && ok || ng "日本語のファイル名の設計書を変えた PR は止め、差分の点検を案内する（rc=$rc）: $out"
+out=$(cd "$w" && TAZUNA_ROOT="$w" python3 "$PY" scope --base main 2>&1)
+echo "$out" | grep -q '## S-22-001/D-03002/1（変えた）' && echo "$out" | grep -q '## S-22-001/D-03002/2（足した）' && ok || ng "scope は足した・変えた行を出す: $out"
+echo "$out" | grep -q 'docs/tasks/S-22-001_予約登録.md:1' && ok || ng "scope は転記先の参照を出す: $out"
+echo "$out" | sed -n '/D-03002\/2（足した）/,$p' | grep -q 'docs/design/S-22-001_予約登録.md:5' && ok || ng "scope は同じ書類の中の [n] の参照を出す: $out"
+(cd "$w" && TAZUNA_ROOT="$w" python3 "$PY" stamp --diff main >/dev/null && TAZUNA_ROOT="$w" python3 "$PY" stamp --kind 技術 --diff main >/dev/null)
+sed -n 2p "$w/docs/review/設計書の点検.tsv" | grep -q '^# 差分の点検: main..HEAD（変えた行 2: S-22-001/D-03002/1・S-22-001/D-03002/2）' && ok || ng "stamp --diff は範囲を残す: $(head -3 "$w/docs/review/設計書の点検.tsv")"
+out=$(cd "$w" && TAZUNA_ROOT="$w" TAZUNA_IS_PR=1 DESIGN_BASE_REF=main python3 "$PY" check 2>&1) && ok || ng "差分の点検で記録を付ければ通す: $out"
+TAZUNA_ROOT="$w" python3 "$PY" stamp >/dev/null
+grep -c '^# 差分の点検' "$w/docs/review/設計書の点検.tsv" | grep -q '^0$' && ok || ng "通常の stamp は古い範囲の行を消す"
+rm -rf "$w"
+
 echo "review-record: ${pass} 件成功 / ${fail} 件失敗"
 [ "$fail" -eq 0 ]

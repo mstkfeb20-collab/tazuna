@@ -72,6 +72,8 @@ jobs:
         run: bash scripts/lint/tests/test-owners.sh
       - name: 作業環境を揃えるスクリプトの自己テスト
         run: bash scripts/lint/tests/test-dev-setup.sh
+      - name: Lint の自己テスト（ロックの順と外部キー）
+        run: bash scripts/lint/tests/test-lock-order.sh
 
   build:
     name: ビルドとテスト
