@@ -271,6 +271,15 @@ check "土台の issue が開いていれば機能の issue を出さない" "op
 check "土台の issue が閉じたら依存の順に出す" "closed ['REQ-22002 を実装する issue を作る（1 番目）', 'REQ-22001 を実装する issue を作る（2 番目）', 'REQ-22003 を実装する issue を作る（3 番目）']" "$out"
 check "土台の下書きは作業一覧と DDL を読ませる" "\`docs/tasks/S-11-001_方式設計書.md\`（作業一覧）" "$out"
 check "土台の下書きのタイトル" "タイトル: 【土台】共通の作業一覧を実装する" "$out"
+# 共通の書類の行を、前の PR がほかの機能に回したら、ほかの機能の下書きに「ほかの機能に回してある決まり」として載せる
+mkdir -p "$v/docs/requirements"; printf '# 要件\n\n## REQ-22001 予約登録\n\n- 完了条件: 予約できる\n' > "$v/docs/requirements/S-22-001_予約登録.md"
+out=$(cd "$ROOT/scripts/report" && TAZUNA_ROOT="$v" python3 -c "
+import next
+next.merged_bodies = lambda: [(7, '未対応: S-11-001/D-06001/1（予約照会の機能 S-22-003 の範囲）'), (8, '未対応: S-11-001/D-06001/2（各機能で決める）')]
+d = next.issue_draft('REQ-22001')
+print(d[d.find('## ほかの機能に回してある決まり'):d.find('## 決まりごと')] if '## ほかの機能に回してある決まり' in d else d[:300])" 2>&1)
+check "ほかの機能に回した共通の行を載せる" "S-11-001/D-06001/1\` 予約照会の機能 S-22-003 の範囲（PR #7 で決めた行き先）" "$out"
+no "名指しのない「各機能で」は載せない" "D-06001/2" "$out"
 rm -rf "$v"
 
 # マージした PR の未対応を行き先ごとに拾う（テスト済み・issue に結んだ・あとで対応したものは外す）
