@@ -29,6 +29,11 @@
     <tazuna.mutation.min>70</tazuna.mutation.min>
     <!-- ミューテーションを掛けるパッケージ（業務ロジックの層）。案件のパッケージ名に合わせる -->
     <tazuna.mutation.targets>com.example.domain.*,com.example.application.*</tazuna.mutation.targets>
+    <!-- ミューテーションの並列数。CI のランナー（GitHub の標準は4コア）に合わせる -->
+    <tazuna.mutation.threads>4</tazuna.mutation.threads>
+    <!-- ミューテーションの前回の結果。本体のコードとそのテストが変わっていないクラスは、前回の結果を使って検査を省く。
+         CI は main で全部流した結果をキャッシュに残し、PR はそれを使って変えた分だけ検査する -->
+    <tazuna.mutation.history>${project.basedir}/.pit/history.bin</tazuna.mutation.history>
   </properties>
 
   <dependencies>
@@ -98,7 +103,9 @@
       <!--
         ミューテーションテスト（PIT）。コードをわざと壊し、テストが失敗するか（＝検出できるか）を数える。
         アサーションの弱いテストは、カバレッジが高くてもここで落ちる。下限を割ると mvn verify が失敗する。
-        レポート: target/pit-reports/。2回目からは前回の結果を使って速くなる（withHistory）。
+        レポート: target/pit-reports/。前回の結果（.pit/history.bin）があれば、変えていないクラスの検査を省く。
+        CI の役割分担：PR は変えた分だけ（main の結果を使う）、main へのマージの後は全部（結果を作り直す）。
+        デグレの確認は単体テストの役割（PR でも main でも全部流す）。
       -->
       <plugin>
         <groupId>org.pitest</groupId>
@@ -114,7 +121,9 @@
         <configuration>
           <targetClasses>${tazuna.mutation.targets}</targetClasses>
           <mutationThreshold>${tazuna.mutation.min}</mutationThreshold>
-          <withHistory>true</withHistory>
+          <threads>${tazuna.mutation.threads}</threads>
+          <historyInputFile>${tazuna.mutation.history}</historyInputFile>
+          <historyOutputFile>${tazuna.mutation.history}</historyOutputFile>
           <outputFormats>
             <outputFormat>HTML</outputFormat>
             <outputFormat>XML</outputFormat>

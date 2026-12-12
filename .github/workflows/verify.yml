@@ -81,6 +81,8 @@ jobs:
         run: bash scripts/lint/tests/test-pr-body.sh
       - name: Lint の自己テスト（rule-log）
         run: bash scripts/lint/tests/test-rule-log.sh
+      - name: main の失敗の issue の自己テスト
+        run: bash scripts/lint/tests/test-main-failure.sh
 
   build:
     name: ビルドとテスト
@@ -100,8 +102,26 @@ jobs:
           distribution: temurin
           java-version: ${{ steps.jdk.outputs.version || '17' }}   # 案件の pom.xml に合わせる（読めなければ 17）
           cache: maven
+      # ミューテーションの前回の結果。PR は main で全部流した結果を使って、変えた分だけ検査する。
+      # main への push では使わず全部流し、結果を作り直して保存する（デグレの確認は単体テストが毎回全部でする）
+      - name: ミューテーションの前回の結果を読む（PR）
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@v4
+        with:
+          path: .pit
+          key: pit-history-${{ github.event.pull_request.base.ref }}-${{ github.event.pull_request.base.sha }}
+          restore-keys: |
+            pit-history-${{ github.event.pull_request.base.ref }}-
       - name: mvn verify（単体テスト・ArchUnit・分岐カバレッジ・ミューテーション・セキュリティの静的解析）
-        run: mvn -B verify
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then rm -rf .pit; fi   # main などでは全部流す
+          mvn -B verify
+      - name: ミューテーションの結果を保存する（main などへの push。失敗しても保存し、次の PR が使う）
+        if: always() && github.event_name == 'push' && hashFiles('.pit/history.bin') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .pit
+          key: pit-history-${{ github.ref_name }}-${{ github.sha }}
       - name: テストの結果を残す（PR レポートが読む）
         if: always()
         uses: actions/upload-artifact@v4
@@ -179,3 +199,41 @@ jobs:
           else
             gh api "repos/${{ github.repository }}/issues/$PR_NUMBER/comments" -F body=@comment.md > /dev/null
           fi
+
+  main-failure:
+    name: main の失敗を issue にする
+    # main などへの push で、ハーネスかビルドとテストが落ちたら issue を作る（開いているものがあればコメントを足す）。
+    # 単体テストの失敗はデグレ（すぐ直す）、ミューテーションの下限割れはテストが弱い（テストを強くする）
+    needs: [harness, build]
+    if: always() && github.event_name == 'push' && (needs.harness.result == 'failure' || needs.build.result == 'failure')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: surefire-reports
+          path: surefire-reports
+        continue-on-error: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: quality-reports
+          path: quality-reports
+        continue-on-error: true
+      - name: issue を作る
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HARNESS: ${{ needs.harness.result }}
+          BUILD: ${{ needs.build.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 scripts/report/main_failure.py --harness "$HARNESS" --build "$BUILD" --run-url "$RUN_URL" \
+            --branch "${{ github.ref_name }}" --sha "${{ github.sha }}" \
+            --surefire surefire-reports --quality quality-reports > failure.md
+          title=$(head -1 failure.md); tail -n +3 failure.md > body.md
+          open=$(gh issue list -R "${{ github.repository }}" --state open --search "in:title \"【main の失敗】\"" --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then gh issue comment "$open" -R "${{ github.repository }}" --body-file body.md
+          else gh issue create -R "${{ github.repository }}" --title "$title" --body-file body.md; fi
