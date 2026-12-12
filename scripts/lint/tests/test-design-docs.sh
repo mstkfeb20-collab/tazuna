@@ -227,5 +227,11 @@ out=$(cd "$d" && TAZUNA_ROOT="$d" python3 "$PY" 2>&1)
 echo "$out" | grep -q 'メッセージ E-00012 が、メッセージの一覧' && ! echo "$out" | grep -q 'メッセージ E-00001' && { pass=$((pass + 1)); } || { fail=$((fail + 1)); echo "NG: 一覧にないメッセージIDを止める: $out"; }
 rm -rf "$d"
 
+# 業務の判断の網: 案件の人や役割は harness/business-words.txt で足す（型に案件の言葉を持たない）
+d=$(mktemp -d); mkdir -p "$d/harness"; printf '# 見本\n加盟店  # 案件の言葉\n' > "$d/harness/business-words.txt"
+out=$(TAZUNA_ROOT="$d" python3 -c "import sys; sys.path.insert(0, '$ROOT/scripts/design'); import business_net as b; print(b.people('加盟店と会員の画面'))")
+[ "$out" = "['加盟店', '画面']" ] && { pass=$((pass + 1)); } || { fail=$((fail + 1)); echo "NG: 案件の言葉を足し、型には案件の言葉を持たない: $out"; }
+rm -rf "$d"
+
 echo "design-docs: ${pass} 件成功 / ${fail} 件失敗"
 [ "$fail" -eq 0 ]

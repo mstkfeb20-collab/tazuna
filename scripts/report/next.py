@@ -536,7 +536,8 @@ def transcribe_failures_github(prs):
 
 def github_state(facts):
     todos, gfacts = [], {}
-    run = (gh("repos/{owner}/{repo}/actions/runs?event=push&branch=main&per_page=1") or {}).get("workflow_runs") or []
+    default = (gh("repos/{owner}/{repo}") or {}).get("default_branch") or "main"
+    run = (gh(f"repos/{{owner}}/{{repo}}/actions/runs?event=push&branch={default}&per_page=1") or {}).get("workflow_runs") or []
     if run and run[0].get("conclusion") == "failure":
         todos.append(main_failed_todo(run[0].get("head_sha", "")[:7], run[0].get("html_url", "")))
     prs = gh("repos/{owner}/{repo}/pulls?state=open&per_page=100")
@@ -1100,7 +1101,7 @@ def other_by_name(cat, reason, mine):
 
 def main_failed_todo(sha, url):
     """main などへの push の CI が落ちている。いちばん先に片付ける"""
-    return Todo(1, "案件リーダー", f"main の CI が落ちている（{sha}）",
+    return Todo(1, "案件リーダー", f"既定のブランチ（main など）の CI が落ちている（{sha}）",
                 "単体テストの失敗ならデグレで、ほかの PR も Update branch で同じように落ちます。ミューテーションの下限割れなら、テストが弱い箇所があります"
                 + (f"（{url}）" if url else ""),
                 "CI が作った issue「【main の失敗】」を見る。デグレなら原因の PR を戻すか直しの PR を最優先で出す。テストが弱いなら、その issue を割り当ててテストを足す")

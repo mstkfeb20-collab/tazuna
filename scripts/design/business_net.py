@@ -1,7 +1,8 @@
 """業務の判断の網（機械）。設計書の行が業務の判断を含んでいそうかを、2つの手がかりで拾う。
 
   1. 上流（docs/upstream）にない「数＋単位」を持ち込んでいる（例: 90日先・64文字・30分後）
-  2. 人（お客様・会員・運用・担当・経理・添乗員）や、人に見えるもの（画面・表示・文言・帳票・通知）に触れている
+  2. 人（お客様・利用者・運用・担当・経理など）や、人に見えるもの（画面・表示・文言・帳票・通知）に触れている。
+     案件の業務に出てくる人や役割（会員・加盟店・審査担当など）は harness/business-words.txt に1行1語で足す
 
 網は候補を出すだけで、業務かどうかを決めない（文言・範囲・前提は数を含まないので、2 か AI の判定で拾う）。
 使い道:
@@ -17,7 +18,26 @@ UNIT = r"(?:日前|日後|日先|日|か月|ヶ月|年|時間|分|秒|回|件|�
 NUM = re.compile(r"(\d+(?:\.\d+)?)\s*(" + UNIT + r")|(\d{1,2}:\d{2})")
 # 参照（行ID・画面ID など）の中の数字は拾わない
 REF = re.compile(r"S-\d{2}-\d{3}(?:/D-\d{5}(?:/\d+)?)?|D-\d{5}(?:/\d+)?|\[\d+\]|[A-Z]-\d{5}|IF-\d+|R-\d+|SC-\d+|J\d{3}|上流0\d")
-PEOPLE = re.compile(r"お客様|会員|利用者|運用担当|運用|担当者|予約担当|経理|添乗員|画面|表示|文言|メッセージ|帳票|通知|知らせ|メール|手順")
+# どの案件にも出る、人と人に見えるものの言葉。案件の言葉は harness/business-words.txt（1行1語。# から後はコメント）で足す
+BASE_PEOPLE = ["お客様", "顧客", "利用者", "ユーザー", "運用担当", "運用", "担当者", "管理者", "経理", "画面", "表示", "文言",
+               "メッセージ", "帳票", "通知", "知らせ", "メール", "手順"]
+
+
+def _project_words():
+    root = os.environ.get("TAZUNA_ROOT") or os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+    try:
+        lines = open(os.path.join(root, "harness", "business-words.txt"), encoding="utf-8").read().splitlines()
+    except OSError:
+        return []
+    return [w for w in (l.split("#", 1)[0].strip() for l in lines) if w]
+
+
+def _people_re():
+    words = sorted(set(BASE_PEOPLE + _project_words()), key=len, reverse=True)  # 長い言葉を先に（「運用担当」を「運用」より先に）
+    return re.compile("|".join(re.escape(w) for w in words))
+
+
+PEOPLE = _people_re()
 
 
 def norm(s):
