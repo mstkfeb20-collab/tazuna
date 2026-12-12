@@ -82,6 +82,11 @@ jobs:
 
   build:
     name: ビルドとテスト
+    # ドラフトを外したとき・本文を直したときは、コードが同じなのでビルドとテストをやり直さない
+    # （ハーネスの Lint は、ドラフトかどうか・本文で判定が変わるのでやり直す）。
+    # 省いたときの PR レポートは、同じコミットの前の実行のテスト結果を使う。
+    # main が進んだ後の確かめ直しは「Update branch」で（synchronize で動く）
+    if: github.event_name != 'pull_request' || (github.event.action != 'edited' && github.event.action != 'ready_for_review')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -122,20 +127,37 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - uses: actions/download-artifact@v4
+        if: needs.build.result != 'skipped'
         with:
           name: surefire-reports
           path: surefire-reports
         continue-on-error: true
       - uses: actions/download-artifact@v4
+        if: needs.build.result != 'skipped'
         with:
           name: quality-reports
           path: quality-reports
         continue-on-error: true
+      - name: 同じコミットの前の実行のテスト結果を使う（ビルドを省いたとき）
+        if: needs.build.result == 'skipped'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          prev=$(gh api "repos/${{ github.repository }}/actions/runs?head_sha=$HEAD_SHA&per_page=30" \
+            --jq '[.workflow_runs[] | select(.name == "${{ github.workflow }}" and .id != ${{ github.run_id }} and .status == "completed")][0].id // empty')
+          if [ -n "$prev" ]; then
+            gh run download "$prev" -R "${{ github.repository }}" -n surefire-reports -D surefire-reports || true
+            gh run download "$prev" -R "${{ github.repository }}" -n quality-reports -D quality-reports || true
+          else
+            echo "同じコミットの前の実行が見つからない（テストの結果なしでレポートする）"
+          fi
       - name: レポートを作ってコメントする
         env:
           GH_TOKEN: ${{ github.token }}
