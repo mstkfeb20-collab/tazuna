@@ -32,6 +32,17 @@ lint_error "INV-003" "src/main/java/...:42" \
 
 - 新しいLintを入れたら、既存コードに残っている同じパターンも直す。古い書き方が残っていると、エージェントがそれを手本にする。
 
+## 直す場所を見分ける（案件か型か）
+
+直すファイルが案件のもの（`scripts/lint/domain/`・`proj-*` スキル・設計書・不変条件・コード）なら、この案件で直す。
+型（tazuna）のもの（`base-*` スキル・`.github/agents/`・共通の Lint `scripts/lint/common/`・転記やレポートの `scripts/design/`・`scripts/report/`・CI・hooks）なら、**案件では直さない**（保護されていて直せない）。`harness/rule-log.md` に「直す場所: 型」で書き、標準化チームに渡す:
+
+1. `python3 scripts/report/next.py --issue 型へ` で、まだ渡していない「型」の行をまとめた issue の下書きを作る（案件名・tazuna の版・内容・原因・防ぐ層の案）。
+2. 人が tazuna のリポジトリに issue を作る（案件のエージェントは tazuna に書き込めない）。
+3. rule-log のその行の「対応」に「標準化チームへ: <issue の URL>」と書く。直った版を取り込んだら「tazuna vX.Y.Z: 直したファイル」に書き換える。
+
+直るまでは、案件の中で回避する（PR に書く、人が確かめる、案件の Lint で仮に止める など）。
+
 ## 3. 記録する
 
 - `harness/rule-log.md` の「対応」に、作ったLintやテストのパスを書く。

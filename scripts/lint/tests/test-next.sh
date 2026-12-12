@@ -296,5 +296,30 @@ for t in next.unhandled_todos(left): print(t.what)")
 check "土台の範囲は土台に分ける" "[('S-12-001/D-02015/1', '土台')]" "$out"
 check "土台に回した行は【土台】の issue に結ばせる" "土台に回した未対応 1 行を【土台】の issue に結ぶ" "$out"
 
+# 標準化チームへの引き渡し: rule-log の「直す場所: 型」でまだ渡していない行を下書きにし、案内する
+h=$(mktemp -d); mkdir -p "$h/harness"; echo v0.22.0 > "$h/harness/tazuna-version"
+cat > "$h/harness/rule-log.md" <<'R'
+# ルール違反の記録
+
+| 日付 | 内容 | 原因 | 防ぐ層 | 直す場所 | 対応 | 記録者 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-01 | 案件の Lint で直した | 原因A | Lint | 案件 | scripts/lint/domain/a.sh | x |
+| 2026-12-02 | 点検のスキルに場面がない（PR #5） | 原因B | 文章 | 型 |  | x |
+| 2026-12-03 | 転記が候補に置いた | 原因C | 設計 | 型 | 標準化チームへ: https://example/issues/1 | x |
+| 2026-12-04 | 日本語のファイル名 | 原因D | Lint | 型 | tazuna v0.20.0: review_record.py | x |
+R
+out=$(TAZUNA_ROOT="$h" python3 "$PY" --issue 型へ 2>&1)
+check "型の行の下書き" "型（tazuna）で直してほしいこと 1 件" "$out"
+check "下書きに版と内容" "v0.22.0" "$out"
+echo "$out" | grep -q '点検のスキルに場面がない' && ! echo "$out" | grep -q '転記が候補に置いた\|日本語のファイル名\|案件の Lint' && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "NG: 渡した・直った・案件の行は載せない: $out"; }
+out=$(cd "$ROOT/scripts/report" && TAZUNA_ROOT="$h" python3 -c "
+import next
+for t in next.standard_todos(): print(t.what)
+for t in next.feedback_todos([(5, '## ハーネスへのフィードバック\n- なし\n'), (7, '## ハーネスへのフィードバック\n- 点検で迷った\n## 次'), (9, '## ハーネスへのフィードバック\n<!-- 説明 -->\n')]): print(t.what, t.why)")
+check "型の行を渡す案内" "型（tazuna）で直すこと 1 件を標準化チームに渡す" "$out"
+check "rule-log にない PR のフィードバックを案内" "PR のハーネスへのフィードバック 1 件を rule-log に書く" "$out"
+check "フィードバックの PR 番号" "#7 点検で迷った" "$out"
+rm -rf "$h"
+
 echo "next: ${pass} 件成功 / ${fail} 件失敗"
 [ "$fail" -eq 0 ]
