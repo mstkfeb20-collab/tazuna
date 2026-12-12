@@ -17,6 +17,8 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", "report"))
 import report  # noqa: E402
 
 RULE = "COMMON-014"
+# 指示文・テンプレートの見本の文字がそのまま理由に残っている（行き先が読めたように見えても、実際の行き先ではない）
+PLACEHOLDER = re.compile(r"機能名の範囲|行き先[:：]\s*機能名|（理由）|行ID（|<[^>]*(?:理由|行き先|機能名)[^>]*>")
 REF = ".github/skills/base-task-workflow/SKILL.md（未対応の書き方・設計の変更）"
 
 
@@ -36,14 +38,17 @@ def main(root):
     body = os.environ.get("TAZUNA_PR_BODY", "")
     errors = 0
     for lid, reason in sorted(report.unhandled(body).items()):
-        if report.unhandled_kind(reason) != "その他" or re.search(r"#\d+", reason):
+        placeholder = PLACEHOLDER.search(reason)
+        if not placeholder and (report.unhandled_kind(reason) != "その他" or re.search(r"#\d+", reason)):
             continue
+        what = (f"未対応 {lid} の理由「{reason}」に、見本の文字「{placeholder.group(0)}」がそのまま残っています" if placeholder
+                else f"未対応 {lid} の理由「{reason}」から、行き先（未決・土台・運用・試験・機能）が読めません")
         if draft:
-            print(f"WARN  [{RULE}] PR の本文 : 未対応 {lid} の理由「{reason}」から行き先が読めません（レビューを頼む前に直す）", file=sys.stderr)
+            print(f"WARN  [{RULE}] PR の本文 : {what}（レビューを頼む前に直す）", file=sys.stderr)
             continue
         errors += 1
         print(f"ERROR [{RULE}] PR の本文\n"
-              f"  内容: 未対応 {lid} の理由「{reason}」から、行き先（未決・土台・運用・試験・機能）が読めません\n"
+              f"  内容: {what}\n"
               f"  理由: 行き先が分からない未対応は、案内役のレポートでも拾う先が決まらず、誰もやらないまま残ります\n"
               f"  修正: 理由に行き先を書く。例「未対応: {lid}（予約登録の機能の範囲）」「（土台の範囲）」「（基盤・運用の範囲）」"
               f"「（結合試験へ引き渡し）」「（未決）」、または issue 番号（#n）\n"

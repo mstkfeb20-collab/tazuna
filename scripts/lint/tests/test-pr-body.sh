@@ -18,6 +18,8 @@ for r in "土台の範囲" "予約登録の機能の範囲" "基盤・運用の�
   [ $rc -eq 0 ] && ok || ng "行き先が読める理由「$r」は通す: $out"
 done
 out=$(TAZUNA_PR_BODY='未対応: S-12-001/D-02008/1（受付トークン）' python3 "$PY" "$w" 2>&1) && [ -z "$out" ] && ok || ng "PR の外では見ない: $out"
+run TAZUNA_PR_BODY=$'未対応: S-21-003/D-02007/1（行き先: 機能名の範囲。性別の選択肢を確かめるテストなし）'
+[ $rc -ne 0 ] && echo "$out" | grep -q '見本の文字「行き先: 機能名」' && ok || ng "見本の文字が残った理由は止める: $out"
 
 # 設計書と実装を同じ PR で変えたら警告
 git -C "$w" init -q -b main; mkdir -p "$w/docs/design" "$w/src"; echo a > "$w/README.md"
