@@ -1082,6 +1082,22 @@ def feedback_todos(merged):
                  "型のファイル（base-* スキル・共通の Lint・転記・CI・hooks）なら「型」")]
 
 
+def other_named(cat, named, mine):
+    """理由が名指ししている、ほかの機能の書類（共通の書類は除く。「各機能で」のような名指しのないものは拾わない）"""
+    return {i for i in named if i not in mine and cat.function_of(i)}
+
+
+def other_by_name(cat, reason, mine):
+    """理由に、ほかの機能の書類の名前（「仮押さえの片付け」など）が書かれているか"""
+    for i, r in cat.instances.items():
+        if i in mine or not cat.function_of(i):
+            continue
+        n = re.sub(r"^SC-\d+", "", (r or {}).get("名前") or "").strip()
+        if len(n) >= 2 and n in reason:
+            return True
+    return False
+
+
 def main_failed_todo(sha, url):
     """main などへの push の CI が落ちている。いちばん先に片付ける"""
     return Todo(1, "案件リーダー", f"main の CI が落ちている（{sha}）",
@@ -1121,9 +1137,14 @@ def issue_draft(req):
     rules = [t for t in foundation_tasks(cat)
              if transcribe.RULES_TITLE in open(os.path.join(ROOT, t), encoding="utf-8").read()] if cat else []
     # ほかの PR（土台など）で「機能の範囲」として未対応にし、この機能を名指ししている行
-    handed = []
+    handed, routed = [], []
     if cat and center:
         mine_insts = {i for i in cat.instances if cat.function_of(i) == center}
+        rule_ids = set()
+        for t in rules:
+            body = open(os.path.join(ROOT, t), encoding="utf-8").read()
+            m = re.search(r"^## " + re.escape(transcribe.RULES_TITLE) + r"\s*$(.*?)(?=^## |\Z)", body, re.M | re.S)
+            rule_ids |= set(re.findall(r"S-\d{2}-\d{3}/D-\d{5}/\d+", m.group(1))) if m else set()
         for lid, (reason, kind, num) in sorted(open_unhandled(merged_bodies()).items()):
             named = set(re.findall(r"S-\d{2}-\d{3}", reason)) | {f"S-{r[4:6]}-{r[6:]}" for r in re.findall(r"REQ-\d{5}", reason)}
             # 理由に機能や画面の名前（「退会機能の範囲」「ツアー検索の機能の範囲」）だけが書かれていても拾う
@@ -1131,6 +1152,10 @@ def issue_draft(req):
             by_name = any(n and len(n) >= 2 and n in reason for n in names)
             if kind == "機能" and (named & mine_insts or by_name):
                 handed.append(f"- `{lid}` {reason}（PR #{num} から）")
+            elif kind == "機能" and (lid in rule_ids or cat.function_of(lid.split("/")[0]) is None) \
+                    and (other_named(cat, named, mine_insts) or other_by_name(cat, reason, mine_insts)):
+                # 共通の書類の行（全機能で守る決まり・作法）のうち、前の PR が仕組みをほかの機能で作ると決めた行。この機能も同じ行き先にそろえる
+                routed.append(f"- `{lid}` {reason}（PR #{num} で決めた行き先）")
     return "\n".join([
         *size_note(len(same) + open_task_count(mine), "要件と作業一覧"),
         f"## やること", "", "（何を作るか・変えるかを1〜2文で）", "",
@@ -1150,10 +1175,14 @@ def issue_draft(req):
         "- 作業一覧・テスト仕様の行のうち対応しないものは、PR の本文に「未対応: 行ID（理由）」で書く。", "",
         *(["## ほかの PR から回された行", "", "前の PR が「この機能の範囲」として未対応にした行。この issue で作り、PR の本文に「対応: 行ID」と書く。", "",
             *handed, ""] if handed else []),
+        *(["## ほかの機能に回してある決まり", "",
+            "「全機能で守る決まり」のうち、前の PR が仕組みをほかの機能で作ると決めた行。この機能では作らず、"
+            "同じ行き先で「未対応: 行ID（<その機能> の範囲）」と書く（土台の範囲にしない）。", "",
+            *routed, ""] if routed else []),
         "## 決まりごと", "",
         "- `docs/requirements/`・`docs/design/ID設計.*`・`docs/domain/invariants.md`・`base-*` スキル・共通 Lint・hooks は編集できない。変えたいときは PR の説明に提案を書く。",
         "- 設計書に書かれていないことは推測で埋めず、PR に質問として書く。",
-        *(["- 「全機能で守る決まり」は、土台の仕組みを使って守り、この機能の画面・処理で効いていることをテストで確かめる。仕組みが土台にまだなければ、PR の本文に「未対応: 行ID（土台の範囲）」と書く。"] if rules else []),
+        *(["- 「全機能で守る決まり」は、土台の仕組みを使って守り、この機能の画面・処理で効いていることをテストで確かめる。「ほかの機能に回してある決まり」に載っている行は、その行き先で未対応にする。それ以外で仕組みが土台にまだなければ、PR の本文に「未対応: 行ID（土台の範囲）」と書く。"] if rules else []),
         "- 実装とテストの根拠は、上の要件・作業一覧・DDL と、ID で指された設計書の行だけにする。転記先にない設計書の行を根拠にしたときは、PR の本文に「設計書から: 行ID（理由）」の行で書く。",
         "- PR には実行したコマンドと結果を貼る。", ""])
 
