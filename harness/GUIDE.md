@@ -73,3 +73,4 @@ hooks は呼び出し役にもなる（編集のたびに `run-all.sh --fast` �
 - 古くなったコードの書き方が残っていれば、先に Lint で新しい発生を止めてから既存箇所を直す。
 - `AGENTS.md` が肥大化していれば、詳細を docs・skills へ移す。
 - 他の案件でも使えそうな `proj-*` や `lint/domain` は、型への昇格候補として標準化チームに提案する。
+- `harness/rule-log.md` の「直す場所: 型」でまだ渡していない行は、`python3 scripts/report/next.py --issue 型へ` で下書きし、tazuna のリポジトリに issue を作る（案内役のレポートにも出る）。マージ済みの PR の「ハーネスへのフィードバック」で rule-log にまだないものも、案内役が知らせる。

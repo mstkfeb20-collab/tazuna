@@ -964,7 +964,120 @@ def foundation_draft():
         "- PR には実行したコマンドと結果を貼る。", ""])
 
 
+# ---- 標準化チームへの引き渡し（rule-log の「直す場所」が「型」の行） ----
+
+TO_STANDARD = "型へ"
+HANDED_RE = re.compile(r"標準化チームへ[:：]|tazuna v\d")  # 渡した（issue の URL か番号）か、tazuna の版で直った
+
+
+def rule_log_rows():
+    """harness/rule-log.md の行。[{列名: 値, "_line": 行番号}]。見出しの行で列を読む（「直す場所」の列がない古い表も読む）"""
+    path = os.path.join(ROOT, "harness", "rule-log.md")
+    try:
+        lines = open(path, encoding="utf-8").read().splitlines()
+    except OSError:
+        return []
+    cols, out = None, []
+    for n, line in enumerate(lines, 1):
+        if not line.startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if cols is None and "日付" in cells:
+            cols = cells
+            continue
+        if cols and re.match(r"\d{4}-\d{2}-\d{2}", cells[0] if cells else ""):
+            row = dict(zip(cols, cells))
+            row["_line"] = n
+            out.append(row)
+    return out
+
+
+def to_standard():
+    """標準化チームにまだ渡していない「型」の行"""
+    return [r for r in rule_log_rows() if r.get("直す場所") == "型" and not HANDED_RE.search(r.get("対応", ""))]
+
+
+def standard_draft():
+    rows = to_standard()
+    version = ""
+    try:
+        version = open(os.path.join(ROOT, "harness", "tazuna-version"), encoding="utf-8").read().strip()
+    except OSError:
+        pass
+    repo = os.path.basename(ROOT)
+    try:
+        url = subprocess.run(["git", "-C", ROOT, "remote", "get-url", "origin"], capture_output=True, text=True).stdout.strip()
+        repo = re.sub(r"\.git$", "", url.rstrip("/").split("/")[-1]) or repo
+    except (OSError, subprocess.SubprocessError):
+        pass
+    if not rows:
+        return "harness/rule-log.md に、標準化チームへまだ渡していない「型」の行はありません。\n"
+    return "\n".join([
+        f"タイトル: 【案件から】{repo}: 型（tazuna）で直してほしいこと {len(rows)} 件", "",
+        "宛先: tazuna のリポジトリ（標準化チーム）の issue。案件のリポジトリには作らない", "",
+        "## 案件", "", f"- 案件: {repo}", f"- 使っている tazuna の版: {version or '（harness/tazuna-version がない）'}", "",
+        "## 直してほしいこと", "",
+        "案件の作業で見つかった、型（スキル・共通の Lint・転記・CI・hooks）の穴。案件のリポジトリでは型のファイルを直せないため、ここで渡す。", "",
+        "| 日付 | 内容 | 原因 | 防ぐ層（案） |", "| --- | --- | --- | --- |",
+        *[f"| {r.get('日付', '')} | {r.get('内容', '')} | {r.get('原因', '')} | {r.get('防ぐ層', '')} |" for r in rows], "",
+        "## 案件での扱い", "",
+        "- 直るまでは、案件の中で回避する（PR に「設計書から: 行ID（理由）」で書く、人が確かめる など）。",
+        "- 直った版を取り込んだら、rule-log の「対応」を「tazuna vX.Y.Z: 直したファイル」に書き換える。", "",
+        "## 渡した後に案件でやること", "",
+        "issue を作ったら、harness/rule-log.md の上の行の「対応」に「標準化チームへ: <issue の URL>」と書く"
+        "（案内役は、この印がある行をもう案内しない）。", "",
+    ])
+
+
+def standard_todos():
+    """rule-log の「型」の行を標準化チームに渡す案内。PR の「ハーネスへのフィードバック」を rule-log に書く案内は feedback_todos"""
+    rows = to_standard()
+    if not rows:
+        return []
+    return [Todo(88, "案件リーダー", f"型（tazuna）で直すこと {len(rows)} 件を標準化チームに渡す",
+                 "案件のリポジトリでは型のファイル（スキル・共通の Lint・転記・CI・hooks）を直せません。渡さないと、ほかの案件でも同じ穴が残ります（"
+                 + "・".join(r.get("内容", "")[:20] for r in rows[:3]) + ("…" if len(rows) > 3 else "") + "）",
+                 "python3 scripts/report/next.py --issue 型へ で下書きを作り、tazuna のリポジトリに issue を作る。"
+                 "作ったら rule-log の行の「対応」に「標準化チームへ: <URL>」と書く")]
+
+
+FEEDBACK_HEAD = re.compile(r"^##\s*ハーネスへのフィードバック\s*$")
+
+
+def feedback_todos(merged):
+    """マージ済みの PR の「ハーネスへのフィードバック」に書かれていて、rule-log にまだ PR 番号がないもの"""
+    log = ""
+    try:
+        log = open(os.path.join(ROOT, "harness", "rule-log.md"), encoding="utf-8").read()
+    except OSError:
+        pass
+    left = []
+    for num, body in merged or []:
+        lines, on = [], False
+        for line in (body or "").splitlines():
+            if FEEDBACK_HEAD.match(line.strip()):
+                on = True
+                continue
+            if on and line.startswith("## "):
+                break
+            if on:
+                t = re.sub(r"<!--.*?-->", "", line).strip(" -*　")
+                if t and not re.fullmatch(r"(なし|特になし|無し|ない|-|なし。)", t):
+                    lines.append(t)
+        if lines and not re.search(rf"#{num}(?!\d)", log):
+            left.append((num, lines[0]))
+    if not left:
+        return []
+    return [Todo(87, "案件リーダー", f"PR のハーネスへのフィードバック {len(left)} 件を rule-log に書く",
+                 "書かれたままでは、月次の見直しでも標準化チームへの引き渡しでも拾われません（"
+                 + "・".join(f"#{n} {t[:24]}" for n, t in left[:3]) + ("…" if len(left) > 3 else "") + "）",
+                 "harness/rule-log.md に1行ずつ書く（内容に PR 番号を入れる）。直す場所は、案件のファイルで直せるなら「案件」、"
+                 "型のファイル（base-* スキル・共通の Lint・転記・CI・hooks）なら「型」")]
+
+
 def issue_draft(req):
+    if req == TO_STANDARD:
+        return standard_draft()
     if req == FOUNDATION:
         return foundation_draft()
     if req == "運用":
@@ -1056,6 +1169,8 @@ def main():
     todos += impl_todos(gfacts.get("unlinked", []), facts.get("design_hold"), None if a.local else gfacts.get("foundation"))
     if "merged" in gfacts:
         todos += unhandled_todos(open_unhandled(gfacts["merged"]))
+        todos += feedback_todos(gfacts["merged"])
+    todos += standard_todos()
     todos.sort(key=lambda t: t.rank)
 
     docs = facts.get("docs", {})

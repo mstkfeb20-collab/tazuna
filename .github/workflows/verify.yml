@@ -79,6 +79,8 @@ jobs:
         run: bash scripts/lint/tests/test-lock-order.sh
       - name: Lint の自己テスト（PR の本文）
         run: bash scripts/lint/tests/test-pr-body.sh
+      - name: Lint の自己テスト（rule-log）
+        run: bash scripts/lint/tests/test-rule-log.sh
 
   build:
     name: ビルドとテスト
