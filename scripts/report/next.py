@@ -1111,7 +1111,10 @@ def issue_draft(req):
         mine_insts = {i for i in cat.instances if cat.function_of(i) == center}
         for lid, (reason, kind, num) in sorted(open_unhandled(merged_bodies()).items()):
             named = set(re.findall(r"S-\d{2}-\d{3}", reason)) | {f"S-{r[4:6]}-{r[6:]}" for r in re.findall(r"REQ-\d{5}", reason)}
-            if kind == "機能" and named & mine_insts:
+            # 理由に機能や画面の名前（「退会機能の範囲」「ツアー検索の機能の範囲」）だけが書かれていても拾う
+            names = {re.sub(r"^SC-\d+", "", (cat.instances.get(i) or {}).get("名前") or "").strip() for i in mine_insts}
+            by_name = any(n and len(n) >= 2 and n in reason for n in names)
+            if kind == "機能" and (named & mine_insts or by_name):
                 handed.append(f"- `{lid}` {reason}（PR #{num} から）")
     return "\n".join([
         *size_note(len(same) + open_task_count(mine), "要件と作業一覧"),
