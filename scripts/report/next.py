@@ -536,6 +536,9 @@ def transcribe_failures_github(prs):
 
 def github_state(facts):
     todos, gfacts = [], {}
+    run = (gh("repos/{owner}/{repo}/actions/runs?event=push&branch=main&per_page=1") or {}).get("workflow_runs") or []
+    if run and run[0].get("conclusion") == "failure":
+        todos.append(main_failed_todo(run[0].get("head_sha", "")[:7], run[0].get("html_url", "")))
     prs = gh("repos/{owner}/{repo}/pulls?state=open&per_page=100")
     if prs is None:
         gfacts["github"] = "見られません（gh が使えない、またはログインしていない）"
@@ -631,6 +634,10 @@ def transcribe_failures_gitlab(mrs):
 
 def gitlab_state(facts):
     todos, gfacts = [], {}
+    pipes = gitlab.api("projects/:id/pipelines?source=push&ref=" + urllib.parse.quote(os.environ.get("CI_DEFAULT_BRANCH", "main"))
+                       + "&per_page=1", root=ROOT) or []
+    if pipes and isinstance(pipes, list) and pipes[0].get("status") == "failed":
+        todos.append(main_failed_todo((pipes[0].get("sha") or "")[:7], pipes[0].get("web_url", "")))
     mrs = gitlab.api("projects/:id/merge_requests?state=opened&per_page=100", root=ROOT)
     if mrs is None:
         gfacts["gitlab"] = "見られません（TAZUNA_GITLAB_TOKEN か GITLAB_TOKEN に、read_api のトークンを入れてください）"
@@ -1073,6 +1080,14 @@ def feedback_todos(merged):
                  + "・".join(f"#{n} {t[:24]}" for n, t in left[:3]) + ("…" if len(left) > 3 else "") + "）",
                  "harness/rule-log.md に1行ずつ書く（内容に PR 番号を入れる）。直す場所は、案件のファイルで直せるなら「案件」、"
                  "型のファイル（base-* スキル・共通の Lint・転記・CI・hooks）なら「型」")]
+
+
+def main_failed_todo(sha, url):
+    """main などへの push の CI が落ちている。いちばん先に片付ける"""
+    return Todo(1, "案件リーダー", f"main の CI が落ちている（{sha}）",
+                "単体テストの失敗ならデグレで、ほかの PR も Update branch で同じように落ちます。ミューテーションの下限割れなら、テストが弱い箇所があります"
+                + (f"（{url}）" if url else ""),
+                "CI が作った issue「【main の失敗】」を見る。デグレなら原因の PR を戻すか直しの PR を最優先で出す。テストが弱いなら、その issue を割り当ててテストを足す")
 
 
 def issue_draft(req):

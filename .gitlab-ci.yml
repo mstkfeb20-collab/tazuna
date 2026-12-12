@@ -81,6 +81,7 @@ harness:
     - bash scripts/lint/tests/test-lock-order.sh
     - bash scripts/lint/tests/test-pr-body.sh
     - bash scripts/lint/tests/test-rule-log.sh
+    - bash scripts/lint/tests/test-main-failure.sh
     - bash scripts/lint/tests/test-gitlab.sh
     - bash scripts/lint/tests/test-tazuna-update.sh
     - bash scripts/lint/tests/test-progress.sh
@@ -98,13 +99,19 @@ build:
   variables:
     MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository"
   cache:
-    key: maven
-    paths: [.m2/repository]
+    - key: maven
+      paths: [.m2/repository]
+    # ミューテーションの前回の結果。MR は既定のブランチで全部流した結果を使って変えた分だけ検査し（pull）、
+    # 既定のブランチでは全部流して作り直す（pull-push。デグレの確認は単体テストが毎回全部でする）
+    - key: pit-history-$CI_DEFAULT_BRANCH
+      paths: [.pit/]
+      policy: pull
   script:
+    - if [ "$CI_PIPELINE_SOURCE" = "push" ]; then rm -rf .pit; fi   # 既定のブランチなどへの push では全部流す
     - mvn -B verify   # 単体テスト・ArchUnit・分岐カバレッジ・ミューテーション・セキュリティの静的解析
   artifacts:
     when: always   # テストが落ちても結果を残す（MR レポートが読む）
-    paths: [target/surefire-reports/, target/site/jacoco/jacoco.xml, target/pit-reports/mutations.xml, target/spotbugsXml.xml]
+    paths: [target/surefire-reports/, target/site/jacoco/jacoco.xml, target/pit-reports/mutations.xml, target/spotbugsXml.xml, .pit/]
     expire_in: 7 days
 
 mr-report:
@@ -175,3 +182,35 @@ daily-report:
         python3 scripts/report/gitlab.py issue-note "日次レポート（$b）" report.md \
           "ブランチ $b の日次レポートを、このissueに1日1回書きます（.gitlab-ci.yml の daily-report）。"
       done
+
+# 既定のブランチへの push でミューテーションの結果を保存する（build の後。失敗しても保存し、次の MR が使う）
+pit-history:
+  stage: report
+  image: alpine:3.20
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $TAZUNA_DAILY_REPORT != "1"
+      when: always
+  needs:
+    - job: build
+      artifacts: true
+  cache:
+    key: pit-history-$CI_DEFAULT_BRANCH
+    paths: [.pit/]
+    policy: push
+  script:
+    - ls .pit/ 2>/dev/null || echo "ミューテーションの結果がない"
+
+# main などへの push で build が落ちたら issue に書く（デグレか、テストが弱いか、を見分ける）
+main-failure:
+  stage: report
+  image: python:3.12
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^(main|master|develop|release\/.*)$/ && $TAZUNA_DAILY_REPORT != "1"
+      when: on_failure
+  needs:
+    - job: build
+      artifacts: true
+  script:
+    - python3 scripts/report/main_failure.py --build failure --run-url "$CI_PIPELINE_URL" --branch "$CI_COMMIT_BRANCH" --sha "$CI_COMMIT_SHA" --surefire target/surefire-reports --quality target > failure.md
+    - tail -n +3 failure.md > body.md
+    - python3 scripts/report/gitlab.py issue-note "【main の失敗】CI" body.md "既定のブランチなどへの push で CI が落ちたときの記録。デグレはすぐ直し、テストが弱いものはテストを足す。"

@@ -175,6 +175,8 @@ ID 設計の項目には、業務の決定（事前・事後条件、計算式�
 
 - 基準値は品質計画で決め、`pom.xml` の `tazuna.coverage.branch.min`・`tazuna.mutation.min`・`tazuna.mutation.targets` に書く。
 - 単体のバグ密度は取らない。
+- CI での役割分担：デグレの確認は単体テストの役割で、PR でも main などへの push でも全部流す。ミューテーション（テストの強さ）は、PR では変えた分だけ（main で全部流した結果 `.pit/history.bin` を CI のキャッシュから使い、本体とテストが変わっていないクラスは省く）、main などへの push では全部流して結果を作り直す（待つ人はいない）。並列数は `tazuna.mutation.threads`（既定 4）。
+- main などで落ちたら、CI が issue「【main の失敗】」を作り（`scripts/report/main_failure.py`）、案内役のレポートのいちばん上に出す。単体テストの失敗はデグレなのですぐ直す。ミューテーションの下限割れはテストが弱いので、生き残った変異の一覧からテストを足す。
 - 依存ライブラリの脆弱性は `mvn verify` では見ない（脆弱性データベースの取得が社内プロキシで重い）。GitHub は Dependabot、GitLab は Dependency Scanning を使う。
 
 **判断すること**
