@@ -928,7 +928,7 @@ def ops_draft():
         "関門: 結合試験の前", ""])
 
 
-ISSUE_SIZE = 40  # 1つの issue の行の目安。これを超えると、エージェントの1回の作業で終わらず、残りが名前だけの未対応になりやすい
+ISSUE_SIZE = 40  # 1つの issue の行の目安（仮の値）。超えると1回の作業で終わらず、残りが名前だけの未対応になりやすい。harness/metrics.md の「issue の大きさと作業の往復」で見直す
 
 
 def open_task_count(paths):
@@ -946,7 +946,7 @@ def size_note(n, what):
     """issue が大きいときの注意（下書きの先頭に置く）"""
     if n <= ISSUE_SIZE:
         return []
-    return [f"> 注意（下書きを作った人へ）: {what}の行が {n} 行あります（目安 {ISSUE_SIZE} 行まで）。1回の作業で終わらないと、"
+    return [f"> 注意（下書きを作った人へ）: {what}の行が {n} 行あります（目安 {ISSUE_SIZE} 行まで。仮の値で、harness/metrics.md で見直す）。1回の作業で終わらないと、"
             "残りが行き先のない未対応になりやすいので、作業一覧ごと・仕組みごとにいくつかの issue に分けてから割り当ててください。"
             "この注意は issue に貼る前に消す。", ""]
 
