@@ -1083,22 +1083,6 @@ def feedback_todos(merged):
                  "型のファイル（base-* スキル・共通の Lint・転記・CI・hooks）なら「型」")]
 
 
-def other_named(cat, named, mine):
-    """理由が名指ししている、ほかの機能の書類（共通の書類は除く。「各機能で」のような名指しのないものは拾わない）"""
-    return {i for i in named if i not in mine and cat.function_of(i)}
-
-
-def other_by_name(cat, reason, mine):
-    """理由に、ほかの機能の書類の名前（「仮押さえの片付け」など）が書かれているか"""
-    for i, r in cat.instances.items():
-        if i in mine or not cat.function_of(i):
-            continue
-        n = re.sub(r"^SC-\d+", "", (r or {}).get("名前") or "").strip()
-        if len(n) >= 2 and n in reason:
-            return True
-    return False
-
-
 def main_failed_todo(sha, url):
     """main などへの push の CI が落ちている。いちばん先に片付ける"""
     return Todo(1, "案件リーダー", f"既定のブランチ（main など）の CI が落ちている（{sha}）",
@@ -1140,21 +1124,17 @@ def issue_draft(req):
     # ほかの PR（土台など）で「機能の範囲」として未対応にし、この機能を名指ししている行
     handed, routed = [], []
     if cat and center:
-        mine_insts = {i for i in cat.instances if cat.function_of(i) == center}
         rule_ids = set()
         for t in rules:
             body = open(os.path.join(ROOT, t), encoding="utf-8").read()
             m = re.search(r"^## " + re.escape(transcribe.RULES_TITLE) + r"\s*$(.*?)(?=^## |\Z)", body, re.M | re.S)
             rule_ids |= set(re.findall(r"S-\d{2}-\d{3}/D-\d{5}/\d+", m.group(1))) if m else set()
         for lid, (reason, kind, num) in sorted(open_unhandled(merged_bodies()).items()):
-            named = set(re.findall(r"S-\d{2}-\d{3}", reason)) | {f"S-{r[4:6]}-{r[6:]}" for r in re.findall(r"REQ-\d{5}", reason)}
-            # 理由に機能や画面の名前（「退会機能の範囲」「ツアー検索の機能の範囲」）だけが書かれていても拾う
-            names = {re.sub(r"^SC-\d+", "", (cat.instances.get(i) or {}).get("名前") or "").strip() for i in mine_insts}
-            by_name = any(n and len(n) >= 2 and n in reason for n in names)
-            if kind == "機能" and (named & mine_insts or by_name):
+            # 書類実体ID・REQ・機能や画面の名前（「退会機能の範囲」）・画面やジョブのID（「J150 の範囲」）で、名指しした機能を拾う
+            named = cat.functions_named(reason)
+            if kind == "機能" and center in named:
                 handed.append(f"- `{lid}` {reason}（PR #{num} から）")
-            elif kind == "機能" and (lid in rule_ids or cat.function_of(lid.split("/")[0]) is None) \
-                    and (other_named(cat, named, mine_insts) or other_by_name(cat, reason, mine_insts)):
+            elif kind == "機能" and (lid in rule_ids or cat.function_of(lid.split("/")[0]) is None) and named - {center}:
                 # 共通の書類の行（全機能で守る決まり・作法）のうち、前の PR が仕組みをほかの機能で作ると決めた行。この機能も同じ行き先にそろえる
                 routed.append(f"- `{lid}` {reason}（PR #{num} で決めた行き先）")
     return "\n".join([

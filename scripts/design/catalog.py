@@ -161,6 +161,21 @@ class Catalog:
             return inst
         return r["funcs"][0] if r and r["funcs"] else None
 
+    def functions_named(self, text):
+        """文（未対応の理由など）が名指ししている機能の中心の書類。書類実体ID（S-22-006）・REQ-nnnnn・
+        書類の名前（「予約登録」「社内向けリストの作成」）・名前の頭の画面やジョブのID（SC-07・J150）で拾う"""
+        found = set(re.findall(r"S-\d{2}-\d{3}", text)) | {f"S-{r[:2]}-{r[2:]}" for r in re.findall(r"REQ-(\d{5})", text)}
+        out = {self.function_of(i) for i in found if i in self.instances} - {None}
+        for i, r in self.instances.items():
+            center = self.function_of(i)
+            if not center:
+                continue
+            m = re.match(r"((?:SC-|J)\d+)?\s*(.*)$", ((r or {}).get("名前") or "").strip())
+            code, name = m.group(1), m.group(2).strip()
+            if (len(name) >= 2 and name in text) or (code and re.search(r"(?<![\w-])" + re.escape(code) + r"(?!\d)", text)):
+                out.add(center)
+        return out
+
 
 def load(folder):
     """設計書のフォルダから書き出しを読む。なければ None"""

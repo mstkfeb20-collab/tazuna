@@ -6,7 +6,8 @@ ROOT="$PWD"; PY="$ROOT/scripts/lint/common/pr_body.py"; REP="$ROOT/scripts/repor
 pass=0; fail=0
 ok() { pass=$((pass + 1)); }
 ng() { fail=$((fail + 1)); echo "NG: $1"; }
-run() { out=$(env TAZUNA_IS_PR=1 "$@" python3 "$PY" "$w" 2>&1); rc=$?; }
+run() { out=$(env -u GH_TOKEN -u GITHUB_REPOSITORY TAZUNA_IS_PR=1 "$@" python3 "$PY" "$w" 2>&1); rc=$?; }
+SNAP="$ROOT/scripts/lint/tests/snapshot-for-test.py"
 
 w=$(mktemp -d)
 run TAZUNA_PR_BODY=$'未対応: S-12-001/D-02008/1（受付トークン）'
@@ -20,6 +21,40 @@ done
 out=$(TAZUNA_PR_BODY='未対応: S-12-001/D-02008/1（受付トークン）' python3 "$PY" "$w" 2>&1) && [ -z "$out" ] && ok || ng "PR の外では見ない: $out"
 run TAZUNA_PR_BODY=$'未対応: S-21-003/D-02007/1（行き先: 機能名の範囲。性別の選択肢を確かめるテストなし）'
 [ $rc -ne 0 ] && echo "$out" | grep -q '見本の文字「行き先: 機能名」' && ok || ng "見本の文字が残った理由は止める: $out"
+
+# 行き先が書いてあっても拾われずに消える形（ID 設計がある案件）
+rm -rf "$w"; w=$(mktemp -d); mkdir -p "$w/docs/design"
+python3 "$SNAP" "$w/docs/design/ID設計.md" "S-22-006|予約登録|" "S-21-007|SC-07予約入力|S-22-006" "S-22-005|ツアー検索|" \
+  "S-22-013|社内向けリストの作成|" "S-23-005|J150社内向けリストの作成|S-22-013" "S-22-015|仮押さえの片付け|"
+run TAZUNA_PR_BODY=$'Fixes #105\n未対応: S-22-006/D-04004/3（#105 で扱う）'
+[ $rc -ne 0 ] && echo "$out" | grep -q '#105 は、この PR がマージで閉じる issue' && ok || ng "PR が閉じる issue に回したら止める: $out"
+run TAZUNA_PR_BODY=$'> - Closes owner/repo#105\n未対応: S-22-006/D-04004/3（#105 の続き）'
+[ $rc -ne 0 ] && ok || ng "Closes owner/repo#n も閉じる issue として見る: $out"
+run TAZUNA_PR_BODY=$'Fixes #105\nRefs #106\n未対応: S-22-006/D-04004/3（#106 で扱う）'
+[ $rc -eq 0 ] && ok || ng "閉じない issue（分けた続き）への回しは通す: $out"
+run TAZUNA_PR_BODY=$'未対応: S-22-006/D-04004/3（口座管理の機能の範囲）'
+[ $rc -ne 0 ] && echo "$out" | grep -q 'ID 設計に見つかりません' && ok || ng "ID 設計にない機能は止める: $out"
+for r in "社内向けリストの作成（J150）の機能の範囲" "J150 の機能の範囲" "S-22-015 の範囲" "仮押さえの片付けの機能の範囲" "REQ-22013 の機能の範囲"; do
+  run TAZUNA_PR_BODY="未対応: S-22-006/D-04004/3（$r）"
+  [ $rc -eq 0 ] && ok || ng "ID 設計にある機能（名前・ID・ジョブのID・REQ）は通す「$r」: $out"
+done
+run TAZUNA_PR_BODY=$'未対応: S-22-006/D-04004/3（J1500 の機能の範囲）'
+[ $rc -ne 0 ] && ok || ng "ジョブのIDは数字の途中で合わせない: $out"
+echo '["REQ-22005 ツアー検索を実装する", "REQ-21007・REQ-22006（一部）予約登録 1/3：予約入力と仮押さえ", "【運用】REQ-22015 を調べる"]' > "$w/t.json"
+run TAZUNA_ISSUE_TITLES_FILE="$w/t.json" TAZUNA_PR_BODY=$'未対応: S-22-006/D-04004/3（ツアー検索の機能の範囲）'
+[ $rc -ne 0 ] && echo "$out" | grep -q '実装の issue をもう作ってあります' && ok || ng "issue を作り終えた機能に名前で回したら止める: $out"
+run TAZUNA_ISSUE_TITLES_FILE="$w/t.json" TAZUNA_PR_BODY=$'未対応: S-22-006/D-04004/3（予約登録の機能の範囲）'
+[ $rc -ne 0 ] && ok || ng "題の頭の REQ-nnnnn（一部）・REQ の画面から機能を引く: $out"
+run TAZUNA_ISSUE_TITLES_FILE="$w/t.json" TAZUNA_PR_BODY=$'未対応: S-22-006/D-04004/3（仮押さえの片付けの機能の範囲）'
+[ $rc -eq 0 ] && ok || ng "題の頭にない REQ は実装の issue と見ない: $out"
+echo '[]' > "$w/t.json"
+run TAZUNA_ISSUE_TITLES_FILE="$w/t.json" TAZUNA_PR_BODY=$'対象要件: REQ-21007\n未対応: S-22-006/D-04004/3（予約登録の機能の範囲）'
+[ $rc -ne 0 ] && ok || ng "この PR の対象要件の機能に名前で回したら止める: $out"
+run TAZUNA_PR_BODY=$'未対応: S-22-006/D-04004/3（ツアー検索の機能の範囲）'
+[ $rc -eq 0 ] && ok || ng "issue の題を読めなければ、作り終えたかは見ない: $out"
+run TAZUNA_PR_BODY=$'Fixes #105\n未対応: S-22-006/D-04004/3（#105 で扱う）' TAZUNA_PR_DRAFT=1
+[ $rc -eq 0 ] && echo "$out" | grep -q 'WARN  \[COMMON-014\]' && ok || ng "ドラフトでは警告: $out"
+rm -rf "$w"; w=$(mktemp -d)
 
 # 設計書と実装を同じ PR で変えたら警告
 git -C "$w" init -q -b main; mkdir -p "$w/docs/design" "$w/src"; echo a > "$w/README.md"
