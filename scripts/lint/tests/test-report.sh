@@ -83,5 +83,13 @@ sed -i 's/assertEquals(299/assertEquals(310/' "$w/src/test/BTest.java"; echo y >
 out=$(TAZUNA_ROOT="$w" python3 "$PY" pr --base HEAD~1 --body-file <(printf '対象要件: なし'))
 grep -q '設計由来のテストの書き換え' <<<"$out" && { fail=$((fail + 1)); echo "NG: 要件も変えた PR は出さない"; } || pass=$((pass + 1))
 
+# ドラフトの PR を、レビュー準備完了のときの厳しさで確かめた結果を出す
+printf '未対応 X の理由「Y」から、行き先が読めません\n' > "$w/ready.txt"
+out=$(TAZUNA_ROOT="$w" python3 "$PY" pr --base HEAD~1 --body-file <(printf '対象要件: なし') --ready-check "$w/ready.txt")
+grep -q 'レビュー準備完了にすると止まるもの' <<<"$out" && grep -q '^- 未対応 X の理由' <<<"$out" && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "NG: 止まるものを出す: $out"; }
+: > "$w/ready.txt"
+out=$(TAZUNA_ROOT="$w" python3 "$PY" pr --base HEAD~1 --body-file <(printf '対象要件: なし') --ready-check "$w/ready.txt")
+grep -q 'レビュー準備完了にすると止まるもの' <<<"$out" && { fail=$((fail + 1)); echo "NG: 止まるものがなければ出さない"; } || pass=$((pass + 1))
+
 echo "report: ${pass} 件成功 / ${fail} 件失敗"
 [ "$fail" -eq 0 ]
