@@ -189,7 +189,14 @@ jobs:
         run: |
           gh api "repos/${{ github.repository }}/pulls/$PR_NUMBER" --jq .body > pr-body.md
           gh api --paginate "repos/${{ github.repository }}/issues/$PR_NUMBER/comments" --jq '[.[].body]' | jq -s 'add // []' > pr-comments.json || echo '[]' > pr-comments.json
-          python3 scripts/report/report.py pr --base "$BASE_REF" --body-file pr-body.md --comments-file pr-comments.json --surefire surefire-reports --quality quality-reports --lint "$LINT" > report.md
+          # ドラフトの間は、PR の本文の確かめ（COMMON-014）を、レビュー準備完了のときの厳しさでも流し、止まるものをレポートに出す
+          : > ready-check.txt
+          if [ "${{ github.event.pull_request.draft }}" = "true" ]; then
+            TAZUNA_IS_PR=1 TAZUNA_PR_BODY="$(python3 scripts/report/report.py body --body-file pr-body.md --comments-file pr-comments.json)" \
+              GITHUB_REPOSITORY="${{ github.repository }}" python3 scripts/lint/common/pr_body.py . 2>&1 \
+              | sed -n 's/^  内容: //p' > ready-check.txt || true
+          fi
+          python3 scripts/report/report.py pr --base "$BASE_REF" --body-file pr-body.md --comments-file pr-comments.json --surefire surefire-reports --quality quality-reports --lint "$LINT" --ready-check ready-check.txt > report.md
           cat report.md >> "$GITHUB_STEP_SUMMARY"
           # 同じコメントを更新する（PR に何度も足さない）
           { echo '<!-- tazuna:pr-report -->'; cat report.md; } > comment.md

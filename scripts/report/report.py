@@ -306,7 +306,7 @@ def unhandled_kind(reason):
     return "その他"
 
 
-def pr_report(base, body, surefire_dir=None, lint=None, quality_dir=None):
+def pr_report(base, body, surefire_dir=None, lint=None, quality_dir=None, ready=None):
     reqs, specs = requirements(ROOT)
     refs = test_refs(ROOT)
     targets = [r for line in body_lines(body, "対象要件") for r in REQ_RE.findall(line)]
@@ -433,6 +433,12 @@ def pr_report(base, body, surefire_dir=None, lint=None, quality_dir=None):
         out.append("- テスト: 結果なし")
     if lint:
         out.append(f"- Lint: {'通過' if lint == 'ok' else '**失敗**'}")
+    if ready:
+        # ドラフトの間は警告だけの確かめ（PR の本文）を、レビュー準備完了のときの厳しさで流した結果
+        out += ["", "### **レビュー準備完了にすると止まるもの**", "",
+                "ドラフトの間は警告だけですが、このままでは「Ready for review」で Lint が止めます。作業を終える前に直してください。", ""]
+        out += [f"- {r}" for r in ready]
+        out.append("")
 
     # 変更したファイルと保護ファイル
     changed = [p for p in git("diff", "--name-only", f"{base}...HEAD").stdout.splitlines() if p]
@@ -533,6 +539,7 @@ def main():
     p.add_argument("--surefire")
     p.add_argument("--lint", choices=["ok", "ng"])
     p.add_argument("--quality")
+    p.add_argument("--ready-check", help="ドラフトの PR を、レビュー準備完了のときの厳しさで確かめた結果（1行1件。空ならなし）")
     p.add_argument("--comments-file", help="PR のコメント（JSON の配列。各要素は文字列か body を持つ辞書）。対応・未対応の行を本文に足す")
     p = sub.add_parser("body", help="PR の本文にコメントの対応・未対応の行を足して出す（Lint に渡す本文を作る）")
     p.add_argument("--body-file", required=True)
@@ -548,7 +555,11 @@ def main():
         body = read(a.body_file) if a.body_file else os.environ.get("TAZUNA_PR_BODY", "")
         if getattr(a, "comments_file", None):
             body = with_comments(body, _comment_bodies(a.comments_file))
-        sys.stdout.write(pr_report(a.base, body, a.surefire, a.lint, a.quality))
+        ready = None
+        if a.ready_check and os.path.isfile(a.ready_check):
+            with open(a.ready_check, encoding="utf-8") as f:
+                ready = [ln.strip() for ln in f if ln.strip()]
+        sys.stdout.write(pr_report(a.base, body, a.surefire, a.lint, a.quality, ready))
     else:
         sys.stdout.write(daily_report(a.branch, a.since))
 

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  セキュリティの分類のうち、脆弱性の検出ではなく情報だけの指摘を除く。
+  SPRING_ENDPOINT: 「この Controller は外から呼べる」と知らせるだけ。画面を作るたびに必ず出て、mvn verify を止める（tour-reservation #69）
+  案件で除くものを足すときは、ここではなく案件の設定に置き、理由を書く
+-->
+<FindBugsFilter>
+  <Match>
+    <Bug pattern="SPRING_ENDPOINT"/>
+  </Match>
+</FindBugsFilter>
