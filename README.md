@@ -68,6 +68,7 @@ repo-root/
 │  │  ├─ base-tech-review/       # 設計書の技術の点検（型）
 │  │  └─ proj-example-reservation/ # proj スキルの見本
 │  ├─ agents/
+│  │  ├─ system-architect.agent.md # 方式の相棒：実行基盤・構成・基盤との境目を先に決める（型）
 │  │  ├─ design-partner.agent.md # 設計の相棒：ドラフトを一気に書き、人と詰める（型）
 │  │  ├─ design-check.agent.md   # 点検役：別の目で設計書の整合を点検して記録する（型）
 │  │  └─ tech-check.agent.md     # 技術の点検役：処理・データ・方式が業務の決定を満たし本番で動くかを点検して記録する（型）

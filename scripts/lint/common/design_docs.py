@@ -191,6 +191,7 @@ def main():
 
     check_registry(cat, reg_rel, files, docs)
     check_gaps(cat, folder)
+    check_platform_first(seen, docs)
 
     for where, inst, (ri, item, num) in pending:
         target = catalog.line_id(ri or inst, item, num)
@@ -205,6 +206,21 @@ def main():
                   "行IDはチケットや転記先から参照されます。消すと参照が切れます",
                   "行を消さずに、本文を「（廃止）理由」や「（廃止）→ 移した先の行ID」にしてください")
     return 1 if errors else 0
+
+
+SYSTEM_DOC, PLATFORM_ITEM, APP_METHOD_DOC = "S-09", "D-19001", "S-11"
+
+
+def check_platform_first(seen, docs):
+    """アプリの方式（S-11）に行があるのに、実行基盤（S-09 の D-19001）の行がなければ警告する。
+    実行基盤で、接続本数・ログの出し先・バッチ・止め方などアプリの設計が変わるため、先に決める"""
+    if SYSTEM_DOC not in docs:
+        return  # システム方式設計書を使わない（古い型の）案件
+    app = sorted(lid for lid in seen if lid.startswith(APP_METHOD_DOC + "-"))
+    if app and not any(lid.startswith(SYSTEM_DOC + "-") and f"/{PLATFORM_ITEM}/" in lid for lid in seen):
+        warn(seen[app[0]], f"アプリの方式（{APP_METHOD_DOC}）に行がありますが、実行基盤（{SYSTEM_DOC} システム方式設計書の {PLATFORM_ITEM}）が決まっていません。"
+             "実行基盤（VM＋LB・コンテナ基盤・PaaS）で、DB の接続本数・ログの出し先・バッチの動かし方・止め方などアプリの設計が変わります。"
+             "方式の相棒（.github/agents/system-architect.agent.md）に、システム方式を先に決めるよう頼んでください")
 
 
 def check_gaps(cat, folder):
