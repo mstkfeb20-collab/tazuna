@@ -12,6 +12,7 @@
 .github/agents/design-partner.agent.md
 .github/agents/design-check.agent.md
 .github/agents/tech-check.agent.md
+.github/agents/system-architect.agent.md
 .github/hooks/tazuna-guard.json
 .github/hooks/scripts/*
 .github/hooks/tests/*
@@ -28,6 +29,7 @@ harness/GUIDE.md
 harness/design-and-transcription.md
 harness/quality.md
 harness/how-to-develop.md
+harness/system-patterns.md
 scripts/lint/tests/*
 scripts/design/*
 scripts/report/*
