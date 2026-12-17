@@ -77,6 +77,8 @@ jobs:
         run: bash scripts/lint/tests/test-dev-setup.sh
       - name: Lint の自己テスト（ロックの順と外部キー）
         run: bash scripts/lint/tests/test-lock-order.sh
+      - name: Lint の自己テスト（クラスの大きさ）
+        run: bash scripts/lint/tests/test-class-size.sh
       - name: Lint の自己テスト（PR の本文）
         run: bash scripts/lint/tests/test-pr-body.sh
       - name: Lint の自己テスト（rule-log）
