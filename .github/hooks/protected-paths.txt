@@ -19,6 +19,11 @@ harness/GUIDE.md
 harness/design-and-transcription.md
 harness/quality.md
 harness/how-to-develop.md
+harness/system-patterns.md
+.github/pull_request_template.md
+.github/ISSUE_TEMPLATE/*
+.devcontainer/devcontainer.json
+scripts/dev/setup.sh
 docs/design/ID設計.xlsx
 docs/design/ID設計.md
 scripts/lint/tests/*
