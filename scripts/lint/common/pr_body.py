@@ -31,7 +31,25 @@ PLACEHOLDER = re.compile(r"機能名の範囲|行き先[:：]\s*機能名|（理
 REF = ".github/skills/base-task-workflow/SKILL.md（未対応の書き方・設計の変更）"
 # GitHub・GitLab が PR のマージで閉じる issue の書き方（Fixes #12、Closes owner/repo#12 など）
 CLOSES = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s+(?:[\w.-]+/[\w.-]+)?#(\d+)", re.I)
+# AI の利用記録（デジタル庁 AI駆動開発実践ガイドブック 1.4.3）。ツールとモデルを PR に残す
+AI_LINE = re.compile(r"^使ったAI\s*[:：][ \t]*(.*)$", re.M)
 HOW = "回し先は、その決まりを作る機能を ID 設計（docs/design/ID設計.md の書類一覧と機能）で確かめて決める"
+
+
+def ai_record(body):
+    """使った AI の行がなければ、問題の説明を返す。HTML のコメントの中は見ない"""
+    text = re.sub(r"<!--.*?-->", "", body, flags=re.S)
+    m = AI_LINE.search(text)
+    if not m:
+        return "「使ったAI:」の行がありません"
+    value = m.group(1).strip()
+    if not value:
+        return "「使ったAI:」が空です"
+    if value.startswith("なし"):
+        return None
+    if not re.search(r"モデル\s*[:：]\s*\S", value):
+        return f"「使ったAI: {value}」にモデルがありません（モデルが分からなければ「モデル: 不明」）"
+    return None
 
 
 def issue_titles():
@@ -135,6 +153,16 @@ def main(root):
               f"  修正: 理由に行き先を書く。例「未対応: {lid}（予約登録の機能の範囲）」「（土台の範囲）」「（基盤・運用の範囲）」"
               f"「（結合試験へ引き渡し）」「（未決）」、または issue 番号（#n）。{HOW}\n"
               f"  参照: {REF}", file=sys.stderr)
+    ai = ai_record(body)
+    if ai:
+        if draft:
+            print(f"WARN  [{RULE}] PR の本文 : {ai}（レビューを頼む前に直す）", file=sys.stderr)
+        else:
+            errors += 1
+            print(f"ERROR [{RULE}] PR の本文\n  内容: {ai}\n"
+                  "  理由: 問題が起きたときにどの AI が作ったものかをたどり、モデルごとの出来を比べるため（デジタル庁 AI駆動開発実践ガイドブック 1.4.3 の利用記録）\n"
+                  "  修正: 本文に「使ったAI: GitHub Copilot cloud agent（モデル: Claude Sonnet 4.5）」の形で1行書く。モデルが分からなければ（モデル: 不明）、AI を使っていなければ「使ったAI: なし」\n"
+                  "  参照: .github/pull_request_template.md（使った AI）", file=sys.stderr)
     base = os.environ.get("DESIGN_BASE_REF", "")
     if base:
         files = changed(root, base)
