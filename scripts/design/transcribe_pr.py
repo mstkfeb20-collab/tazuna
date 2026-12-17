@@ -55,7 +55,7 @@ def body(base, rng, ci_note):
     files = changed()
     total, props = undecided()
     prs = sorted(set(re.findall(r"[#!]\d+", " ".join(sources(rng)))))
-    out = ["## 対象の要件", "対象要件: なし", "",
+    out = ["## 対象の要件", "対象要件: なし", "", "## 使った AI", "使ったAI: なし（CI の転記のスクリプト）", "",
            "## 変更の概要",
            f"{base} に入った設計書の変更を、`python3 scripts/design/transcribe.py` で転記しました（CI が自動で作成。手では直していません）。",
            "", "もとになった設計書の変更:"]

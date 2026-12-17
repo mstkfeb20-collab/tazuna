@@ -6,7 +6,15 @@ ROOT="$PWD"; PY="$ROOT/scripts/lint/common/pr_body.py"; REP="$ROOT/scripts/repor
 pass=0; fail=0
 ok() { pass=$((pass + 1)); }
 ng() { fail=$((fail + 1)); echo "NG: $1"; }
-run() { out=$(env -u GH_TOKEN -u GITHUB_REPOSITORY TAZUNA_IS_PR=1 "$@" python3 "$PY" "$w" 2>&1); rc=$?; }
+# 使った AI の行は、確かめるテスト以外では足しておく（NOAI=1 で足さない）
+run() {
+  local a=() x
+  for x in "$@"; do
+    if [[ "$x" == TAZUNA_PR_BODY=* && "${NOAI:-0}" != 1 ]]; then x="$x"$'\n使ったAI: なし'; fi
+    a+=("$x")
+  done
+  out=$(env -u GH_TOKEN -u GITHUB_REPOSITORY TAZUNA_IS_PR=1 "${a[@]}" python3 "$PY" "$w" 2>&1); rc=$?
+}
 SNAP="$ROOT/scripts/lint/tests/snapshot-for-test.py"
 
 w=$(mktemp -d)
@@ -55,6 +63,20 @@ run TAZUNA_PR_BODY=$'未対応: S-22-006/D-04004/3（ツアー検索の機能の
 run TAZUNA_PR_BODY=$'Fixes #105\n未対応: S-22-006/D-04004/3（#105 で扱う）' TAZUNA_PR_DRAFT=1
 [ $rc -eq 0 ] && echo "$out" | grep -q 'WARN  \[COMMON-014\]' && ok || ng "ドラフトでは警告: $out"
 rm -rf "$w"; w=$(mktemp -d)
+
+# 使った AI の記録（ツールとモデル）
+NOAI=1 run TAZUNA_PR_BODY=$'対象要件: なし'
+[ $rc -ne 0 ] && echo "$out" | grep -q '「使ったAI:」の行がありません' && ok || ng "使った AI の行がなければ止める: $out"
+NOAI=1 run TAZUNA_PR_BODY=$'<!-- 使ったAI: 例 -->\n使ったAI: '
+[ $rc -ne 0 ] && echo "$out" | grep -q '「使ったAI:」が空です' && ok || ng "空なら止める（コメントの中の例は見ない）: $out"
+NOAI=1 run TAZUNA_PR_BODY=$'使ったAI: GitHub Copilot cloud agent'
+[ $rc -ne 0 ] && echo "$out" | grep -q 'モデルがありません' && ok || ng "モデルがなければ止める: $out"
+for v in "GitHub Copilot cloud agent（モデル: Claude Sonnet 4.5）" "Claude（案内役。モデル: 不明）" "なし" "なし（CI の転記のスクリプト）"; do
+  NOAI=1 run TAZUNA_PR_BODY="使ったAI: $v"
+  [ $rc -eq 0 ] && ok || ng "通す「$v」: $out"
+done
+NOAI=1 run TAZUNA_PR_BODY=$'対象要件: なし' TAZUNA_PR_DRAFT=1
+[ $rc -eq 0 ] && echo "$out" | grep -q 'WARN.*使ったAI' && ok || ng "ドラフトでは警告: $out"
 
 # 設計書と実装を同じ PR で変えたら警告
 git -C "$w" init -q -b main; mkdir -p "$w/docs/design" "$w/src"; echo a > "$w/README.md"
