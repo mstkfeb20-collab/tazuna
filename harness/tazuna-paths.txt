@@ -30,6 +30,7 @@ harness/design-and-transcription.md
 harness/quality.md
 harness/how-to-develop.md
 harness/system-patterns.md
+harness/change-patterns.md
 scripts/lint/tests/*
 scripts/design/*
 scripts/report/*

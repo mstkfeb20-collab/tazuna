@@ -20,6 +20,7 @@ harness/design-and-transcription.md
 harness/quality.md
 harness/how-to-develop.md
 harness/system-patterns.md
+harness/change-patterns.md
 .github/pull_request_template.md
 .github/ISSUE_TEMPLATE/*
 .devcontainer/devcontainer.json
