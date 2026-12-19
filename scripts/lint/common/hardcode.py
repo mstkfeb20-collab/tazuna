@@ -12,7 +12,8 @@
 - 技術の値（タイムアウト・件数など）は一覧にしない。domain・application の数字の直書き（マジックナンバー）は WARN
 
 今あるずれを直すまでのあいだは harness/hardcode-allow.txt に「パス<TAB>見つかった文字<TAB>#issue」で書けば（--baseline "#issue" で一覧を出せる）
-WARN にとどまる（人が書く。issue の番号がない行は効かない）。行に「tazuna:allow-literal 理由」を書けば、その行は見ない。
+WARN にとどまる（人が書く。issue の番号がない行は効かない）。直してもう見つからない行が残っていたら ERROR（消させる）。
+案内役が件数と、issue が閉じたのに残る行を出す。単体工程を終える前に、一覧を空にするか、残す行に4列目「受け入れる: 理由」を書く。行に「tazuna:allow-literal 理由」を書けば、その行は見ない。
 """
 import os
 import re
@@ -125,18 +126,25 @@ def statuses(root):
     return found
 
 
-def allow_list(root):
+def allow_entries(root):
+    """許可の一覧の行。[(行番号, パス, 文字, issue の番号 or None, 受け入れた理由 or None)]（案内役も使う）"""
     path = os.path.join(root, "harness", "hardcode-allow.txt")
-    pairs = {}
+    out = []
     if not os.path.isfile(path):
-        return pairs
-    for raw in open(path, encoding="utf-8"):
+        return out
+    for i, raw in enumerate(open(path, encoding="utf-8"), 1):
         if raw.startswith("#") or raw.count("\t") < 2:
             continue
-        p, lit, issue = raw.rstrip("\n").split("\t", 2)
-        if re.search(r"#\d+", issue):
-            pairs[(p.strip(), lit.strip())] = issue.strip()
-    return pairs
+        cols = raw.rstrip("\n").split("\t")
+        m = re.search(r"#(\d+)", cols[2])
+        acc = next((c.split(":", 1)[1].strip() if ":" in c else c.split("：", 1)[1].strip()
+                    for c in cols[3:] if c.strip().startswith("受け入れる")), None)
+        out.append((i, cols[0].strip(), cols[1].strip(), int(m.group(1)) if m else None, acc))
+    return out
+
+
+def allow_list(root):
+    return {(p, lit): f"#{n}" for _, p, lit, n, _ in allow_entries(root) if n}
 
 
 def is_domain(path):
@@ -228,6 +236,14 @@ def main(root, baseline_issue=None):
         if hits:
             shown = ",".join(hits[:8]) + ("…" if len(hits) > 8 else "")
             print(f"WARN  [{RULE}] {path} : 数字の直書き（マジックナンバー）が {len(hits)} 行（{shown}）。業務の値なら設定、技術の値なら名前付きの定数か設定にする", file=sys.stderr)
+    seen = set(found)
+    for i, p, lit, n, _ in allow_entries(root):
+        if n and (p, lit) not in seen:
+            errors += 1
+            print(f"ERROR [{RULE}] harness/hardcode-allow.txt:{i}\n  内容: {p} の「{lit}」はもう見つからないのに、許可の行が残っている（#{n}）\n"
+                  f"  理由: 直した後も許可が残ると、同じ場所にまた直書きしても止まらない\n"
+                  f"  修正: この行を消す（直した PR の中で消す）\n  参照: {REF}", file=sys.stderr)
+
     if baseline_issue:
         for path, lit in sorted(set(found)):
             if (path, lit) not in allows:

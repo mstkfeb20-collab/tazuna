@@ -59,6 +59,11 @@ check "一括では、出口までの残りを出す" "**設計工程の出口�
 check "一括で出口の前なら、段階は設計" "## 今の段階: 設計（設計工程の出口の前）" "$out"
 printf '関門: 一括\n出口: 2026-12-20 承認 山田\n' > "$w/harness/design-gate.txt"
 check "出口を記録したら、実装の issue を勧める" "**REQ-22001 を実装する issue を作る" "$(run --local)"
+printf '# 見出し\nsrc/main/java/A.java\tRESERVED\t#150\nsrc/main/java/B.java\tACTIVE\t#150\tほか\nsrc/main/java/C.java\tPAID\t#151\t受け入れる: 外の形式（山田・2026-12-20）\n' > "$w/harness/hardcode-allow.txt"
+out=$(run --local)
+check "直書きの許可を、issue ごとの件数で案内する（受け入れた行は数えない）" "直書きの許可を減らす：#150 2 件" "$out"
+no "直書きの許可が残るあいだは、結合テストへの引き渡しにしない" "単体テストまで完了（結合テストへ引き渡す）" "$out"
+rm -f "$w/harness/hardcode-allow.txt"
 rm "$w/harness/design-gate.txt"
 no "ファイルがなければ一括（出口の前は実装を勧めない）" "REQ-22001 を実装する issue を作る" "$(run --local)"
 printf '関門: 機能ごと\n' > "$w/harness/design-gate.txt"
