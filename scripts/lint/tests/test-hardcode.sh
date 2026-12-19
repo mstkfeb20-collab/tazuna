@@ -51,6 +51,9 @@ new; printf 'E-00011=振込は出発日の21日前まで\n' > "$w/src/main/resou
 b=$(python3 "$ROOT/scripts/lint/common/hardcode.py" "$w" --baseline "#150" 2>/dev/null)
 grep -q $'messages.properties\t21日前\t#150' <<<"$b" && ok || ng "--baseline で許可の一覧の行を出す: $b"
 
+new; printf 'E-00011=振込は出発日の{0}日前まで\n' > "$w/src/main/resources/messages.properties"; printf 'src/main/resources/messages.properties\t21日前\t#150\n' > "$w/harness/hardcode-allow.txt"
+run; [ $rc -ne 0 ] && grep -q 'hardcode-allow.txt:1' <<<"$out" && grep -q 'この行を消す' <<<"$out" && ok || ng "直してもう見つからない許可の行は消させる: $out"
+
 rm -rf "$w"
 echo "hardcode: ${pass} 件成功 / ${fail} 件失敗"
 [ "$fail" -eq 0 ]

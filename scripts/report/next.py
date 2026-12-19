@@ -370,6 +370,40 @@ def gate_todos(gate, exit_, states, stale, deferred=(), loose=0):
                  f"{GATE_FILE} の「出口:」に日付と承認した人を書いて PR を出す。マージすると実装の issue を案内する")], True
 
 
+
+def hardcode_allow():
+    """直書きの許可の一覧（harness/hardcode-allow.txt）。[(行番号, パス, 文字, issue, 受け入れた理由)]"""
+    sys.path.insert(0, os.path.join(HERE, "..", "lint", "common"))
+    try:
+        import hardcode  # noqa: E402
+    except ImportError:
+        return []
+    return hardcode.allow_entries(ROOT)
+
+
+def hardcode_todos(entries, open_issues=None):
+    """許可の一覧の案内。open_issues を渡すと、閉じた issue に残る行も出す"""
+    todos = []
+    left = [e for e in entries if not e[4]]
+    if not left:
+        return todos
+    by = {}
+    for _, _, _, n, _ in left:
+        by[n] = by.get(n, 0) + 1
+    shown = "・".join(f"#{n} {c} 件" if n else f"issue なし {c} 件" for n, c in sorted(by.items(), key=lambda x: (x[0] is None, x[0] or 0)))
+    if open_issues is not None:
+        closed = sorted(n for n in by if n and n not in open_issues)
+        if closed:
+            todos.append(Todo(24, "社員", "閉じた issue の直書きの許可が残っている：" + "・".join(f"#{n}（{by[n]} 件）" for n in closed),
+                              "issue を閉じても harness/hardcode-allow.txt の行が残ると、その直書きは警告のまま残り続けます",
+                              "直書きを直す issue を作り直すか、その場所を直して行を消す。残すなら行の4列目に「受け入れる: 理由（決めた人・日付）」を書く"))
+    todos.append(Todo(60, "社員", f"直書きの許可を減らす：{shown}",
+                      "harness/hardcode-allow.txt の行は、業務の値・状態の直書きを一時的に警告にとどめています。単体工程を終える前に空にします"
+                      "（docs/conventions.md の「値の持ち方」）",
+                      "書いてある issue で直す。直すと Lint が「この行を消す」と出すので、同じ PR で消す。"
+                      "残すなら行の4列目に「受け入れる: 理由（決めた人・日付）」を書く"))
+    return todos
+
 def local_state(busy=None, busy_prs=None):
     """busy: 開いている PR で書いている最中の書類 {書類実体ID: 表示}（--local では空）"""
     busy = busy or {}
@@ -503,6 +537,10 @@ def local_state(busy=None, busy_prs=None):
     if hold:
         waiting = set(reqs)
     facts["design_hold"] = hold
+    allow = hardcode_allow()
+    facts["hardcode_allow"] = allow
+    facts["hardcode_open"] = sum(1 for e in allow if not e[4])
+    todos += hardcode_todos(allow)
     facts.update(reqs=reqs, untested=sorted(r for r in reqs if r not in refs and r not in waiting),
                  docs=states, done=sum(1 for _, s in states.values() if s == "完了"),
                  proposed=sum(1 for _, s in states.values() if s == "（案）あり"))
@@ -545,6 +583,9 @@ def github_state(facts):
         gfacts["github"] = "見られません（gh が使えない、またはログインしていない）"
         return todos, gfacts
     issues = [i for i in (gh("repos/{owner}/{repo}/issues?state=open&per_page=100") or []) if "pull_request" not in i]
+    allow = [e for e in facts.get("hardcode_allow", []) if not e[4]]
+    if allow:
+        todos += [t for t in hardcode_todos(allow, {i["number"] for i in issues}) if t.rank < 60]
     base = [i for i in (gh("repos/{owner}/{repo}/issues?state=all&per_page=100") or [])
             if "pull_request" not in i and (i.get("title") or "").startswith(FOUNDATION_TITLE)]
     gfacts["merged"] = [(p["number"], p.get("body") or "") for p in (gh("repos/{owner}/{repo}/pulls?state=closed&per_page=100") or [])
@@ -644,6 +685,9 @@ def gitlab_state(facts):
         gfacts["gitlab"] = "見られません（TAZUNA_GITLAB_TOKEN か GITLAB_TOKEN に、read_api のトークンを入れてください）"
         return todos, gfacts
     issues = gitlab.api("projects/:id/issues?state=opened&per_page=100", root=ROOT) or []
+    allow = [e for e in facts.get("hardcode_allow", []) if not e[4]]
+    if allow:
+        todos += [t for t in hardcode_todos(allow, {i.get("iid") for i in issues}) if t.rank < 60]
     base = [i for i in (gitlab.api("projects/:id/issues?state=all&per_page=100&search=" + urllib.parse.quote(FOUNDATION), root=ROOT) or [])
             if (i.get("title") or "").startswith(FOUNDATION_TITLE)]
     gfacts["merged"] = [(m["iid"], m.get("description") or "")
@@ -1215,6 +1259,8 @@ def main():
         stage = "転記・issue 化"
     elif any(t.rank <= 80 for t in todos):
         stage = "設計"
+    elif facts.get("reqs") and facts.get("hardcode_open"):
+        stage = f"単体工程の終わりの前（直書きの許可が {facts['hardcode_open']} 件残っている）"
     elif facts.get("reqs"):
         stage, handoff = "単体テストまで完了（結合テストへ引き渡す）", True
     else:
