@@ -1,4 +1,4 @@
-# tazuna 本体だけで動く: タグを打ったら、harness/tazuna-version がタグと同じかを確かめる。
+# tazuna 本体だけで動く: タグを打ったら、harness/tazuna-version がタグと同じか、評価の関門を通るかを確かめる。
 # 案件（_tazuna/ がないリポジトリ）では何もしない。
 name: タグとバージョンの確認
 on:
@@ -9,6 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # 評価の関門で、評価を回したコミットと比べるため
       - name: harness/tazuna-version がタグと同じか
         run: |
           [ -d _tazuna ] || { echo "案件のリポジトリなので確かめない"; exit 0; }
@@ -19,3 +21,10 @@ jobs:
             exit 1
           fi
           echo "OK: harness/tazuna-version = $v"
+      - name: 評価の関門（点検のスキル・エージェント・型を、評価を回した後で変えていないか）
+        run: |
+          [ -d _tazuna ] || { echo "案件のリポジトリなので確かめない"; exit 0; }
+          if ! bash _tazuna/eval-gate.sh; then
+            echo "::error::このタグには、評価を回していない点検のスキル・エージェント・型の変更が入っています。評価を回して結果の PR をマージし、次の版を出してください（タグは消さなくてよい）。"
+            exit 1
+          fi
