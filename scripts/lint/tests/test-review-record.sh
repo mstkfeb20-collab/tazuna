@@ -81,6 +81,14 @@ check ok "（案）を外せば通す" $PR
 sed -i 's/^- \[2\] 大人人数は9人まで/- [2] 大人人数は9人まで（年1回の見直し）（案）/' "$w/docs/design/S-22-001_予約登録.md"
 check ng "文の途中に置いた（案）も止める" $PR
 sed -i 's/（年1回の見直し）（案）//' "$w/docs/design/S-22-001_予約登録.md"; st
+# v0.36.0 より前の記録（（案）の印を含めて取った指紋）も、設計書が同じなら古いとみなさない
+printf -- '- [3] 見直しの手順（案の段階で決めた）（案）\n' >> "$w/docs/design/S-22-001_予約登録.md"; st
+legacy=$(cd "$w" && python3 -c "import sys; sys.path.insert(0, '$ROOT/scripts/design'); import review_record as r; print(r.fingerprint('docs/design', legacy=True))")
+for f in "$rec" "$tech"; do sed -i "1s/^\(# [^0-9a-f]*\)[0-9a-f]\{12\}/\1$legacy/" "$f"; done
+grep -q "$legacy" "$rec" && ok || ng "古い形の指紋に書き換えられた"
+check ng "（案）が残っているので止まるが、記録が古いとは言わない" $PR
+echo "$out" | grep -q '点検の後に設計書が変わっています' && ng "古い形の指紋を古いとみなした: $out" || ok
+sed -i '/見直しの手順（案の段階で決めた）/d' "$w/docs/design/S-22-001_予約登録.md"; st
 # 「（実装）」の行は止めずに抜き取りの対象として数える。業務の混入は止める種別
 sed -i 's/^- \[2\] 大人人数は9人まで/- [2] （実装）大人人数は9人まで/' "$w/docs/design/S-22-001_予約登録.md"; st
 check ok "（実装）の行は（案）として止めない" $PR
