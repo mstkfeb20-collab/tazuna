@@ -37,5 +37,6 @@ docs/domain/invariants.md
 docs/upstream/*
 harness/design-gate.txt
 harness/secret-allow.txt
+harness/hardcode-allow.txt
 #
 # --- 案件で追加するもの ---

@@ -69,12 +69,13 @@ KINDS = {
 
 
 def fingerprint(design):
-    """設計書（S-*.md）の中身の指紋。ID設計.md・Excel は含めない（機能一覧を直しただけで点検し直しにならないように）"""
+    """設計書（S-*.md）の中身の指紋。ID設計.md・Excel は含めない（機能一覧を直しただけで点検し直しにならないように）。
+    「（案）」の印は含めない（人が（案）を確かめて印を外しただけで、点検し直しにならないように。中身を変えたら変わる）"""
     h = hashlib.sha1()
     for inst, name in sorted(catalog.design_files(design).items()):
         h.update(name.encode())
         with open(os.path.join(design, name), "rb") as fp:
-            h.update(fp.read())
+            h.update(fp.read().replace("（案）".encode("utf-8"), b""))
     return h.hexdigest()[:12]
 
 
@@ -113,8 +114,9 @@ def pending_proposals(design):
         _, lines, _ = catalog.parse_design(open(os.path.join(design, name), encoding="utf-8").read())
         for _, num, text, under in lines:
             it = cat.items.get(under) or {}
-            if num is not None and text.startswith("（案）") and it.get("業務承認") == "要":
-                out.append((catalog.line_id(inst, under, num), it.get("設計項目", ""), text[len("（案）"):].strip()))
+            if num is not None and "（案）" in text and it.get("業務承認") == "要":
+                # 行の頭でも途中でも（「…（年1回）（案）: …」のように文の途中に置いた（案）も見逃さない）
+                out.append((catalog.line_id(inst, under, num), it.get("設計項目", ""), text.replace("（案）", "", 1).strip()))
     return out
 
 
