@@ -41,6 +41,17 @@ jobs:
             export TAZUNA_PR_BODY
           fi
           bash scripts/lint/run-all.sh
+      - name: 評価の関門（tazuna 本体だけ。点検のスキル・エージェント・型を変えた PR は、同じ PR で評価を回す）
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          [ -d _tazuna ] || { echo "案件のリポジトリなので確かめない"; exit 0; }
+          skip=$(printf '%s\n' "$PR_BODY" | sed -n 's/^評価の関門: *\(skip:.*\)$/\1/p' | head -1)
+          TAZUNA_EVAL_GATE="$skip" bash _tazuna/eval-gate.sh
+      - name: 評価の関門の自己テスト
+        run: |
+          [ -f _tazuna/test-eval-gate.sh ] || exit 0
+          bash _tazuna/test-eval-gate.sh
       - name: hooks の自己テスト
         run: bash .github/hooks/tests/test-guard.sh
       - name: Lint の自己テスト（ID 設計書）

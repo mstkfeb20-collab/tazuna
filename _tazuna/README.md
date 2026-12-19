@@ -7,6 +7,7 @@
 | [guide.md](guide.md) | 新規プロジェクト向け ハーネス導入指南書（考え方・役割分担・立ち上げ手順・運用） |
 | [../docs/design/ID設計.xlsx](../docs/design/) | ID 設計の原本（テンプレートの一部）。書類の種類・記載項目・設計項目198件と振り分けルール、案件で使う機能一覧・書類一覧・進捗・網羅状況のシート |
 | [id-design/eval/](id-design/eval/) | 振り分けの評価セット。ツアー予約の ID 設計をドキュメント体系の書類ごとに書いたもの（34ファイル・506行）と、行ごとの正解 |
+| [eval-gate.sh](eval-gate.sh) | 評価の関門。点検のスキル・エージェント・型を、最後に評価を回した後で変えていたら失敗する。PR の CI（verify.yml）・タグの CI（tazuna-tag.yml）・release.sh で動く。自己テストは test-eval-gate.sh |
 
 ### ID 設計の Excel の使い方
 
