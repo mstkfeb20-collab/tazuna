@@ -74,8 +74,13 @@ check ok "「設計の段階: 土台」の PR では（案）を止めない" $P
 echo "$out" | grep -q "土台の PR なので" && ok || ng "土台の PR では（案）を警告として伝える"
 check ng "PR テンプレートの説明（コメント）だけでは土台にしない" $PR "TAZUNA_PR_BODY=$(cat "$ROOT/.github/pull_request_template.md")"
 grep -q '設計の段階: 土台' "$ROOT/.github/pull_request_template.md" && ok || ng "PR テンプレートに「設計の段階: 土台」の書き方がある"
-sed -i 's/^- \[2\] （案）/- [2] /' "$w/docs/design/S-22-001_予約登録.md"; st
+sed -i 's/^- \[2\] （案）/- [2] /' "$w/docs/design/S-22-001_予約登録.md"
+check ok "（案）の印を外しただけなら点検し直しにならない（指紋に（案）を含めない）" $PR
+st
 check ok "（案）を外せば通す" $PR
+sed -i 's/^- \[2\] 大人人数は9人まで/- [2] 大人人数は9人まで（年1回の見直し）（案）/' "$w/docs/design/S-22-001_予約登録.md"
+check ng "文の途中に置いた（案）も止める" $PR
+sed -i 's/（年1回の見直し）（案）//' "$w/docs/design/S-22-001_予約登録.md"; st
 # 「（実装）」の行は止めずに抜き取りの対象として数える。業務の混入は止める種別
 sed -i 's/^- \[2\] 大人人数は9人まで/- [2] （実装）大人人数は9人まで/' "$w/docs/design/S-22-001_予約登録.md"; st
 check ok "（実装）の行は（案）として止めない" $PR

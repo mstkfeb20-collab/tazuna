@@ -94,6 +94,8 @@ jobs:
         run: bash scripts/lint/tests/test-protect-and-skip.sh
       - name: Lint の自己テスト（秘密値）
         run: bash scripts/lint/tests/test-secret-scan.sh
+      - name: Lint の自己テスト（業務の値と状態の直書き）
+        run: bash scripts/lint/tests/test-hardcode.sh
       - name: Lint の自己テスト（PR の本文）
         run: bash scripts/lint/tests/test-pr-body.sh
       - name: Lint の自己テスト（rule-log）
