@@ -12,8 +12,8 @@
 - 技術の値（タイムアウト・件数など）は一覧にしない。domain・application の数字の直書き（マジックナンバー）は WARN
 
 今あるずれを直すまでのあいだは harness/hardcode-allow.txt に「パス<TAB>見つかった文字<TAB>#issue」で書けば（--baseline "#issue" で一覧を出せる）
-WARN にとどまる（人が書く。issue の番号がない行は効かない）。直してもう見つからない行が残っていたら ERROR（消させる）。
-案内役が件数と、issue が閉じたのに残る行を出す。単体工程を終える前に、一覧を空にするか、残す行に4列目「受け入れる: 理由」を書く。行に「tazuna:allow-literal 理由」を書けば、その行は見ない。
+WARN にとどまる（人が書く。issue の番号か4列目の「受け入れる: 理由」がない行は効かない）。直してもう見つからない行が残っていたら ERROR（消させる）。
+案内役が件数と、issue が閉じたのに残る行を出す。単体工程を終える前に、一覧を空にするか、残す行に4列目「受け入れる: 理由」を書く。直書きを通せるのは、人が書くこの一覧だけ（コードの行に印を書いて通す道は作らない）。
 """
 import os
 import re
@@ -27,7 +27,6 @@ LINE = re.compile(r"^-\s*\[\d+\]\s*(.*)$")
 HEAD = re.compile(r"^##\s+(D-\d{5})\b")
 CHECK_IN = re.compile(r"CHECK\s*\(\s*([a-z_][a-z0-9_]*)\s+IN\s*\(([^)]*)\)", re.I)
 QUOTED = re.compile(r"'([A-Z][A-Z0-9_]{2,})'")
-ALLOW_LINE = "tazuna:allow-literal"
 CODE_DIRS = ("src/main/java", "src/main/resources/templates", "src/main/resources/static")
 MSG_FILE = re.compile(r"messages.*\.properties$")
 MAGIC = re.compile(r"(?<![\w.$\"'])(\d{2,}|[3-9])(?![\w.\"'])")
@@ -144,7 +143,8 @@ def allow_entries(root):
 
 
 def allow_list(root):
-    return {(p, lit): f"#{n}" for _, p, lit, n, _ in allow_entries(root) if n}
+    """効く許可: issue の番号があるか、「受け入れる: 理由」がある行（人が書いたもの）"""
+    return {(p, lit): (f"#{n}" if n else f"受け入れ（{acc}）") for _, p, lit, n, acc in allow_entries(root) if n or acc}
 
 
 def is_domain(path):
@@ -162,7 +162,7 @@ def main(root, baseline_issue=None):
         found.append((path, lit))
         issue = allows.get((path, lit))
         if issue:
-            print(f"WARN  [{RULE}] {path}:{lineno} : {what}（harness/hardcode-allow.txt で {issue} まで許している）", file=sys.stderr)
+            print(f"WARN  [{RULE}] {path}:{lineno} : {what}（harness/hardcode-allow.txt で {issue} として許している）", file=sys.stderr)
             return
         errors += 1
         print(f"ERROR [{RULE}] {path}:{lineno}\n  内容: {what}\n  理由: {why}\n  修正: {fix}\n  参照: {REF}", file=sys.stderr)
@@ -194,8 +194,6 @@ def main(root, baseline_issue=None):
         attr = re.compile(r"\b(?:max|min|maxlength)\s*=\s*\"" + re.escape(value) + r"\"") if unit in ("人", "件") else None
         for path, lines in texts.items():
             for i, line in enumerate(lines, 1):
-                if ALLOW_LINE in line:
-                    continue
                 if pat.search(line):
                     report(path, i, lit, f"業務の値「{name}」（{where}）が「{lit}」と直書きされている",
                            "設定の値を変えても、ここだけ古い値のまま残る（変更のシナリオで閉じ込める場所の外）",
@@ -211,8 +209,6 @@ def main(root, baseline_issue=None):
             if not path.endswith(".java") or is_domain(path):
                 continue
             for i, line in enumerate(lines, 1):
-                if ALLOW_LINE in line:
-                    continue
                 if lit in line or re.search(r"'" + st + r"'", line):
                     report(path, i, st, f"状態の値 {st}（DDL の CHECK）が domain の外に直書きされている",
                            "状態を足したり名前を変えたりするとき、domain の状態の定義のほかにここも直すことになる",
@@ -225,7 +221,7 @@ def main(root, baseline_issue=None):
         hits = []
         for i, line in enumerate(lines, 1):
             s = line.strip()
-            if (ALLOW_LINE in line or s.startswith(("//", "*", "/*", "@", "import ", "package "))
+            if (s.startswith(("//", "*", "/*", "@", "import ", "package "))
                     or "static final" in line or "serialVersionUID" in line):
                 continue
             code = re.sub(r'"(?:\\.|[^"\\])*"', '""', s)
@@ -237,10 +233,10 @@ def main(root, baseline_issue=None):
             shown = ",".join(hits[:8]) + ("…" if len(hits) > 8 else "")
             print(f"WARN  [{RULE}] {path} : 数字の直書き（マジックナンバー）が {len(hits)} 行（{shown}）。業務の値なら設定、技術の値なら名前付きの定数か設定にする", file=sys.stderr)
     seen = set(found)
-    for i, p, lit, n, _ in allow_entries(root):
-        if n and (p, lit) not in seen:
+    for i, p, lit, n, acc in allow_entries(root):
+        if (n or acc) and (p, lit) not in seen:
             errors += 1
-            print(f"ERROR [{RULE}] harness/hardcode-allow.txt:{i}\n  内容: {p} の「{lit}」はもう見つからないのに、許可の行が残っている（#{n}）\n"
+            print(f"ERROR [{RULE}] harness/hardcode-allow.txt:{i}\n  内容: {p} の「{lit}」はもう見つからないのに、許可の行が残っている（{'#' + str(n) if n else '受け入れ'}）\n"
                   f"  理由: 直した後も許可が残ると、同じ場所にまた直書きしても止まらない\n"
                   f"  修正: この行を消す（直した PR の中で消す。許可の一覧は保護されているが、行を消すだけの編集はエージェントにもできる）\n  参照: {REF}", file=sys.stderr)
 

@@ -33,13 +33,16 @@ new; printf 'app:\n  reservation:\n    max-party: 9\n' > "$w/src/main/resources/
 run; [ $rc -ne 0 ] && grep -q 'bank-transfer-days が設定ファイル' <<<"$out" && ok || ng "設定のキーがなければ止める: $out"
 
 new; printf 'E-00011=振込は出発日の21日前まで\n' > "$w/src/main/resources/messages.properties"; printf 'src/main/resources/messages.properties\t21日前\t#150\n' > "$w/harness/hardcode-allow.txt"
-run; [ $rc -eq 0 ] && grep -q '#150 まで許している' <<<"$out" && ok || ng "許可の一覧（issue つき）なら警告にとどめる: $out"
+run; [ $rc -eq 0 ] && grep -q '#150 として許している' <<<"$out" && ok || ng "許可の一覧（issue つき）なら警告にとどめる: $out"
 
 new; printf 'E-00011=振込は出発日の21日前まで\n' > "$w/src/main/resources/messages.properties"; printf 'src/main/resources/messages.properties\t21日前\tあとで\n' > "$w/harness/hardcode-allow.txt"
 run; [ $rc -ne 0 ] && ok || ng "issue の番号がない許可は効かない: $out"
 
 new; printf 'E-00011=振込は出発日の21日前まで # tazuna:allow-literal 見本\n' > "$w/src/main/resources/messages.properties"
-run; [ $rc -eq 0 ] && ok || ng "行に tazuna:allow-literal があれば見ない: $out"
+run; [ $rc -ne 0 ] && ok || ng "コードの行に印を書いても通さない（通せるのは人が書く一覧だけ）: $out"
+
+new; printf 'E-00011=振込は出発日の21日前まで\n' > "$w/src/main/resources/messages.properties"; printf 'src/main/resources/messages.properties\t21日前\t\t受け入れる: 外の形式の見本（山田・2026-12-20）\n' > "$w/harness/hardcode-allow.txt"
+run; [ $rc -eq 0 ] && grep -q '受け入れ（外の形式の見本' <<<"$out" && ok || ng "一覧に「受け入れる: 理由」があれば警告にとどめる: $out"
 
 new; printf '\n- [3] 取消料率は上流01に定める値を一元管理する。\n' >> "$w/docs/design/S-17-001_共通部品設計書.md"
 run; [ $rc -eq 0 ] && grep -q 'S-17-001/D-04010/3 : 業務の値の行が' <<<"$out" && ok || ng "形になっていない D-04010 の行は警告: $out"
