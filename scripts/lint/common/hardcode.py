@@ -242,7 +242,7 @@ def main(root, baseline_issue=None):
             errors += 1
             print(f"ERROR [{RULE}] harness/hardcode-allow.txt:{i}\n  内容: {p} の「{lit}」はもう見つからないのに、許可の行が残っている（#{n}）\n"
                   f"  理由: 直した後も許可が残ると、同じ場所にまた直書きしても止まらない\n"
-                  f"  修正: この行を消す（直した PR の中で消す）\n  参照: {REF}", file=sys.stderr)
+                  f"  修正: この行を消す（直した PR の中で消す。許可の一覧は保護されているが、行を消すだけの編集はエージェントにもできる）\n  参照: {REF}", file=sys.stderr)
 
     if baseline_issue:
         for path, lit in sorted(set(found)):
