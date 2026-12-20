@@ -94,10 +94,32 @@ elif [ -n "$cmd" ]; then
   done < <(sed -E 's/(\&\&|\|\||;|\|)/\n/g' <<< "$cmd")
 fi
 
+# 許可の一覧（harness/*-allow.txt）は、行を消すだけの編集なら通す（直したら消す決まりを、エージェントが守れるように）。
+# 行を足す・書き換える編集は止める（許可を広げるのは人だけ）
+only_removes() {
+  local p="$1"
+  case "$tool" in
+    edit|str_replace|str_replace_editor|Edit)
+      jq -e --arg p "$p" '
+        (.old_string // .oldString // .old_str // null) as $o | (.new_string // .newString // .new_str // null) as $n
+        | ($o != null and $n != null)
+        and (($n | split("\n") | map(select(. != ""))) - ($o | split("\n")) | length == 0)' <<< "$args" >/dev/null ;;
+    apply_patch)
+      # そのファイルの差分に「+」の行（足す行）がない
+      { jq -r '[.. | strings] | .[]' <<< "$args"; } | awk -v f="$p" '
+        /^\*\*\* (Add|Update|Delete) File: / { cur = ($0 ~ f"$") } /^\+\+\+ / { cur = ($0 ~ f"$") }
+        cur && /^\+[^+]/ { bad = 1 } END { exit bad ? 1 : 0 }' ;;
+    *) return 1 ;;
+  esac
+}
+
 for raw in "${paths[@]}"; do
   p="${raw#"$ROOT"/}"
   p="${p#/workspace/}"
   p="${p#./}"
+  if [[ "$p" == harness/*-allow.txt ]] && only_removes "$p"; then
+    continue
+  fi
   while IFS= read -r pattern; do
     [[ -z "$pattern" || "$pattern" == \#* ]] && continue
     # shellcheck disable=SC2053

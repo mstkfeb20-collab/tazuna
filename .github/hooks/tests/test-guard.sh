@@ -38,6 +38,16 @@ if [ -d _tazuna ]; then
   mv _tazuna _tazuna.bak
   trap 'mv _tazuna.bak _tazuna' EXIT
 fi
+
+# 許可の一覧は、行を消すだけなら通す（足す・書き換えるのは止める）
+A=harness/hardcode-allow.txt
+expect allow "許可の一覧の行を消すだけの編集は通す" "$(jq -cn --arg p "$A" '{toolName:"str_replace",toolArgs:{path:$p,old_str:"# 見出し\na.java\tX\t#1\nb.java\tY\t#1\n",new_str:"# 見出し\nb.java\tY\t#1\n"}}')"
+expect deny  "許可の一覧に行を足す編集は止める" "$(jq -cn --arg p "$A" '{toolName:"str_replace",toolArgs:{path:$p,old_str:"b.java\tY\t#1\n",new_str:"b.java\tY\t#1\nc.java\tZ\t#1\n"}}')"
+expect deny  "許可の一覧の行を書き換える編集は止める" "$(jq -cn --arg p "$A" '{toolName:"Edit",toolArgs:{file_path:$p,old_string:"b.java\tY\t#1",new_string:"b.java\tW\t#1"}}')"
+expect deny  "許可の一覧を丸ごと書く編集は止める" "$(jq -cn --arg p "$A" '{toolName:"create",toolArgs:{path:$p,file_text:""}}')"
+expect allow "apply_patch で行を消すだけなら通す" "$(jq -cn --arg b "$(printf '*** Begin Patch\n*** Update File: %s\n@@\n-a.java\tX\t#1\n b.java\tY\t#1\n*** End Patch' "$A")" '{toolName:"apply_patch",toolArgs:{input:$b}}')"
+expect deny  "apply_patch で行を足すのは止める" "$(jq -cn --arg b "$(printf '*** Begin Patch\n*** Update File: %s\n@@\n b.java\tY\t#1\n+c.java\tZ\t#1\n*** End Patch' "$A")" '{toolName:"apply_patch",toolArgs:{input:$b}}')"
+expect deny  "secret-allow も同じく足すのは止める" "$(jq -cn '{toolName:"str_replace",toolArgs:{path:"harness/secret-allow.txt",old_str:"",new_str:"x\ty\n"}}')"
 expect deny  "base スキルの編集を止める"     "$(edit_path '.github/skills/base-code-review/SKILL.md')"
 expect deny  "GitLab の CI の編集を止める"   "$(edit_path '.gitlab-ci.yml')"
 expect deny  "GitLab の MR テンプレートの編集を止める" "$(edit_path '.gitlab/merge_request_templates/Default.md')"
