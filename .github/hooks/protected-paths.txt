@@ -35,6 +35,7 @@ scripts/report/*
 docs/requirements/*
 docs/domain/invariants.md
 docs/upstream/*
+docs/design-system/*
 harness/design-gate.txt
 harness/secret-allow.txt
 harness/hardcode-allow.txt
