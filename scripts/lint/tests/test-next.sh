@@ -335,5 +335,30 @@ check "rule-log にない PR のフィードバックを案内" "PR のハーネ
 check "フィードバックの PR 番号" "#7 点検で迷った" "$out"
 rm -rf "$h"
 
+# 画面の見た目の案内（UI の4つの層）
+u=$(mktemp -d); mkdir -p "$u/src/main/resources/templates/fragments" "$u/docs/design"
+echo '<html lang="ja"><body><p>x</p></body></html>' > "$u/src/main/resources/templates/a.html"
+echo '<div th:fragment="h">x</div>' > "$u/src/main/resources/templates/fragments/common.html"
+ui() { (cd "$ROOT/scripts/report" && python3 -c "
+import next, sys
+for t in next.ui_todos(sys.argv[1]): print(t.what)
+" "$u"); }
+check "画面があってデザインシステムがなければ、入れる" "デザインシステムを入れる" "$(ui)"
+mkdir -p "$u/docs/design-system"; echo '.ds-button { color: var(--c); } .ds-field {}' > "$u/docs/design-system/components.css"
+printf '# S-21-001 予約入力\n\n## D-02018 画面の構成\n\n- [1] 合計金額を上に\n' > "$u/docs/design/S-21-001_予約入力.md"
+out=$(ui)
+check "雰囲気が決まっていなければ、決める" "色合い・雰囲気を決める" "$out"
+check "承認のない画面の構成は、モックを作る・承認する" "画面モックを作る・承認する：1 画面（S-21-001）" "$out"
+check "部品を使っていない画面は、見た目を反映する" "見た目を反映する：1 画面" "$out"
+no "デザインシステムがあれば、入れるは出さない" "デザインシステムを入れる" "$out"
+echo '{}' > "$u/docs/design/theme.json"; mkdir -p "$u/docs/design/mock"; echo '<html lang="ja"></html>' > "$u/docs/design/mock/SC-01.html"
+printf '# S-21-001 予約入力\n\n## D-02018 画面の構成\n\n- [1] 合計金額を上に。モック docs/design/mock/SC-01.html（山田 2027-01-10 業務承認）\n' > "$u/docs/design/S-21-001_予約入力.md"
+echo '<html lang="ja"><body><button class="ds-button">送る</button></body></html>' > "$u/src/main/resources/templates/a.html"
+out=$(ui)
+no "雰囲気を決めたら出さない" "色合い・雰囲気を決める" "$out"
+no "承認とモックがそろえば出さない" "画面モックを作る・承認する" "$out"
+no "部品を使えば出さない" "見た目を反映する" "$out"
+rm -rf "$u"
+
 echo "next: ${pass} 件成功 / ${fail} 件失敗"
 [ "$fail" -eq 0 ]

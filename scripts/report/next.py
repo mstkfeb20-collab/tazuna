@@ -13,6 +13,7 @@ GitLab では gitlab.py が TAZUNA_GITLAB_TOKEN（なければ GITLAB_TOKEN）�
 """
 import argparse
 import datetime
+import glob
 import json
 import os
 import re
@@ -404,6 +405,60 @@ def hardcode_todos(entries, open_issues=None):
                       "残すなら行の4列目に「受け入れる: 理由（決めた人・日付）」を書く"))
     return todos
 
+def ui_todos(root):
+    """画面の見た目の案内（UI の4つの層。.github/skills/base-screen-mock/SKILL.md）"""
+    todos = []
+    tdir = os.path.join(root, "src", "main", "resources", "templates")
+    pages = []
+    for dp, _, files in os.walk(tdir):
+        if "fragments" in dp.split(os.sep):
+            continue
+        pages += [os.path.join(dp, f) for f in files if f.endswith(".html")]
+    ds = os.path.join(root, "docs", "design-system")
+    skill = ".github/skills/base-screen-mock/SKILL.md"
+    if not pages:
+        return todos
+    if not os.path.isdir(ds):
+        todos.append(Todo(57, "社員", "デザインシステムを入れる",
+                          f"画面の雛形が {len(pages)} 画面あるが、docs/design-system/ がない。色・文字・余白・部品が決まらないまま画面が増える",
+                          f"tazuna-design の tools/install.py を、リポジトリの直下で人が流す（{skill} の「デザインシステムを入れる」）。"
+                          "写したら S-12/D-02017 に版を書く"))
+        return todos
+    if not os.path.exists(os.path.join(root, "docs", "design", "theme.json")):
+        todos.append(Todo(58, "社員", "色合い・雰囲気を決める（今は標準の藍）",
+                          "雰囲気は案件で会話して決め、docs/design/theme.json に持つ。決めなければ標準のまま",
+                          "設計の相棒（Copilot・Claude）に言葉で頼むと候補を3つ作るので、見比べて選ぶ（docs/design-system/theme.md）"))
+    pending = []
+    for p in sorted(glob.glob(os.path.join(root, "docs", "design", "S-21-*.md"))):
+        inst = os.path.basename(p).split("_")[0]
+        sec, lines = None, []
+        for line in open(p, encoding="utf-8"):
+            m = re.match(r"^##\s+(D-\d{5})", line)
+            if m:
+                sec = m.group(1)
+                continue
+            if sec == "D-02018" and re.match(r"^-\s*\[\d+\]", line) and "（廃止" not in line:
+                lines.append(line)
+        approved = any(re.search(r"\d{4}-\d{2}-\d{2}[^）]*業務承認", l) for l in lines)
+        mocks = [m for l in lines for m in re.findall(r"docs/design/mock/[\w./-]+\.html", l)]
+        if not approved or not mocks or not all(os.path.exists(os.path.join(root, m)) for m in mocks):
+            pending.append(inst)
+    if pending:
+        shown = "・".join(pending[:6]) + (f" ほか {len(pending) - 6} 件" if len(pending) > 6 else "")
+        todos.append(Todo(58, "社員", f"画面モックを作る・承認する：{len(pending)} 画面（{shown}）",
+                          "画面の構成（S-21/D-02018）とモックが業務承認されていない画面は、並び・重みが決まらない。実装の後に直すと変更の依頼になる",
+                          f"設計の相棒に、画面のまとまりごとに D-02018 とモックを頼む（{skill}）。レビューは1往復。承認したら D-02018 に「（名前 日付 業務承認）」を書く"))
+    css = os.path.join(ds, "components.css")
+    classes = set(re.findall(r"\.(ds-[\w-]+)", open(css, encoding="utf-8").read())) if os.path.exists(css) else set()
+    if classes:
+        bare = [p for p in pages if not (set(re.findall(r"ds-[\w-]+", open(p, encoding="utf-8").read())) & classes)]
+        if bare:
+            todos.append(Todo(61, "社員", f"見た目を反映する：{len(bare)} 画面（部品を使っていない画面の雛形）",
+                              "デザインシステムの部品を使っていない画面は、ブラウザの素の表示のまま",
+                              "モックが承認された画面から、実装の issue にする（雛形をモックと同じ部品で組み直す）。承認の前に反映しない"))
+    return todos
+
+
 def local_state(busy=None, busy_prs=None):
     """busy: 開いている PR で書いている最中の書類 {書類実体ID: 表示}（--local では空）"""
     busy = busy or {}
@@ -541,6 +596,7 @@ def local_state(busy=None, busy_prs=None):
     facts["hardcode_allow"] = allow
     facts["hardcode_open"] = sum(1 for e in allow if not e[4])
     todos += hardcode_todos(allow)
+    todos += ui_todos(ROOT)
     facts.update(reqs=reqs, untested=sorted(r for r in reqs if r not in refs and r not in waiting),
                  docs=states, done=sum(1 for _, s in states.values() if s == "完了"),
                  proposed=sum(1 for _, s in states.values() if s == "（案）あり"))
