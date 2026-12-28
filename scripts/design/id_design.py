@@ -1,7 +1,7 @@
 """ID 設計の原本（docs/design/ID設計.xlsx）を使う作業をまとめたコマンド。人が実行する（openpyxl が要る）。
 
     python3 scripts/design/id_design.py list       # 機能一覧と、もとになる設計書の行から書類一覧を作り直す（番号は保ち、新しい書類だけ末尾の番号を振る）
-    python3 scripts/design/id_design.py scaffold   # 書類一覧で「書く」にした書類のうち、まだないものの設計書ファイルを作る（見出しだけのひな形）
+    python3 scripts/design/id_design.py scaffold   # 書類一覧で「書く」にした書類のうち、まだないものの設計書ファイルを作る（見出しだけのひな形）。決定の記録 decisions.md がなければ作る
     python3 scripts/design/id_design.py progress   # 書類ごとの状態を出す（先に git fetch）。統合先のブランチの内容と開いている PR で決め、
                                                    # 一覧は .tazuna-local/進捗.xlsx（コミットしない）
     python3 scripts/design/id_design.py export     # 書き出し（ID設計.md）を作る。--check なら食い違いを確かめるだけ
@@ -331,6 +331,12 @@ def cmd_scaffold(folder, cat):
         with open(os.path.join(folder, name), "w", encoding="utf-8") as fp:
             fp.write("\n".join(md).rstrip("\n") + "\n")
         made.append(name)
+    import decisions  # 決定の記録（人の決定・承認の印が指す DR 番号の表）がない案件には、ひな形を置く
+    rec = os.path.join(folder, os.path.basename(decisions.RECORD))
+    if not os.path.exists(rec):
+        with open(rec, "w", encoding="utf-8") as fp:
+            fp.write(decisions.RECORD_TEMPLATE)
+        made.append(os.path.basename(rec))
     return made
 
 

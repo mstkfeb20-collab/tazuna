@@ -447,7 +447,7 @@ def ui_todos(root):
         shown = "・".join(pending[:6]) + (f" ほか {len(pending) - 6} 件" if len(pending) > 6 else "")
         todos.append(Todo(58, "社員", f"画面モックを作る・承認する：{len(pending)} 画面（{shown}）",
                           "画面の構成（S-21/D-02018）とモックが業務承認されていない画面は、並び・重みが決まらない。実装の後に直すと変更の依頼になる",
-                          f"設計の相棒に、画面のまとまりごとに D-02018 とモックを頼む（{skill}）。レビューは1往復。承認したら D-02018 に「（名前 日付 業務承認）」を書く"))
+                          f"設計の相棒に、画面のまとまりごとに D-02018 とモックを頼む（{skill}）。レビューは1往復。承認したら案内役が決定の記録に番号で書き、D-02018 に「（名前 日付 業務承認 DR-0001）」を書く"))
     css = os.path.join(ds, "components.css")
     classes = set(re.findall(r"\.(ds-[\w-]+)", open(css, encoding="utf-8").read())) if os.path.exists(css) else set()
     if classes:
