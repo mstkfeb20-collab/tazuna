@@ -84,6 +84,7 @@ repo-root/
 │  ├─ design/                    # ID 設計
 │  │  ├─ ID設計.xlsx             # 原本。機能一覧（人が書く）ともとになる設計書の行 → 書類一覧・進め方のシート（自動）、型（書類の種類・記載項目・設計項目）
 │  │  ├─ ID設計.md               # Excel の書き出し（PR で差分を読む・ツールが読む）
+│  │  ├─ decisions.md            # 決定の記録（人が答えた決定を DR 番号で。案内役が書く。人の決定の印が指す）
 │  │  └─ S-22-001_予約登録.md など # 設計書（1書類1ファイル。案件で書く）
 │  ├─ requirements/              # 要件・完了条件（REQ-xxx）。ID 設計から転記した分も入る
 │  ├─ domain/                    # 不変条件・用語集・機能一覧
@@ -288,6 +289,7 @@ scripts/tazuna-update.sh v0.2.0
 - 型のファイルだけを指定したタグの内容に置き換え、タグ側で削除されたファイルは消す。案件のファイルには触れない。
 - **ID 設計の Excel（`docs/design/ID設計.xlsx`）と書き出し（`ID設計.md`）は上書きしない。** 型（書類の種類・記載項目・設計項目）と、案件が書いたもの（機能一覧・書類一覧・状態・記載）が1つのファイルにあるため。型が変わったタグでは、新しい Excel と、前のバージョンからの型の差分を `.tazuna-download/`（コミットされない）に取り出すので、必要な行を案件の Excel に手で反映し、`id_design.py export` と `paint` を実行する。新しいツールが型の新しい列や項目を前提にしていることがあるので、取り込みの PR で一緒に反映する。
 - Excel だけを見たいときは `scripts/tazuna-update.sh --id-design v0.2.0`（何も上書きしない）。
+- 決定の記録（`docs/design/decisions.md`）は案件のファイルなので取り込まない。まだない案件では `python3 scripts/design/id_design.py scaffold` が作る。
 - 使っているバージョンは `harness/tazuna-version` に記録される。
 - コミットはしないので、差分と Lint を確認してから案件リポジトリでPRを出す。
 - 社内の GitLab などから取り込むときは `TAZUNA_REMOTE_URL=<URL>` を付けて実行する。

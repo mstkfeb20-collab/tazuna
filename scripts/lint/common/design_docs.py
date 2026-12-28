@@ -45,6 +45,7 @@ def warn(where, what):
 
 
 FILE_RE = re.compile(r"^(S-\d{2})-(\d{3})_.+\.md$")
+RECORD_NAME = "decisions.md"  # 決定の記録（形は scripts/lint/common/decision_marks.py が確かめる）
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "design"))
 import catalog  # noqa: E402
 
@@ -80,7 +81,7 @@ def main():
     files = {}
     reg_rel = os.path.relpath(os.path.join(folder, catalog.XLSX), ROOT) + " の書類一覧"
     for name in sorted(os.listdir(folder)):
-        if not name.endswith(".md") or name.lower() == "readme.md" or name == catalog.SNAPSHOT:
+        if not name.endswith(".md") or name.lower() == "readme.md" or name in (catalog.SNAPSHOT, RECORD_NAME):
             continue
         path = os.path.join(folder, name)
         rel = os.path.relpath(path, ROOT)
