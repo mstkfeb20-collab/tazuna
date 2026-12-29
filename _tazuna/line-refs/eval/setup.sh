@@ -6,15 +6,15 @@ kind="$1"; dest="$2"
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(cd "$HERE/../../.." && pwd)"
 case "$kind" in writer|navigator) ;; *) echo "writer か navigator を指定してください" >&2; exit 2;; esac
 mkdir -p "$dest"
-cp -r "$HERE/project/docs" "$dest/"
+cp -r "$HERE/project/docs" "$HERE/project/src" "$dest/"
 cp "$HERE/answer.txt" "$HERE/prompt-$kind.md" "$dest/"
 mkdir -p "$dest/.github/agents" "$dest/.github/skills/base-navigator" "$dest/scripts/design" "$dest/scripts/lint/common" "$dest/harness"
 cp "$ROOT/AGENTS.md" "$dest/"
 cp "$ROOT/.github/agents/design-partner.agent.md" "$dest/.github/agents/"
 cp "$ROOT/.github/skills/base-navigator/SKILL.md" "$dest/.github/skills/base-navigator/"
 cp "$ROOT/harness/how-to-develop.md" "$dest/harness/"
-cp "$ROOT/scripts/design/refs.py" "$ROOT/scripts/design/catalog.py" "$ROOT/scripts/design/decisions.py" "$dest/scripts/design/"
-cp "$ROOT/scripts/lint/common/line_refs.py" "$ROOT/scripts/lint/common/decision_marks.py" "$dest/scripts/lint/common/"
+cp "$ROOT/scripts/design/refs.py" "$ROOT/scripts/design/catalog.py" "$ROOT/scripts/design/decisions.py" "$ROOT/scripts/design/code_refs.py" "$dest/scripts/design/"
+cp "$ROOT/scripts/lint/common/line_refs.py" "$ROOT/scripts/lint/common/decision_marks.py" "$ROOT/scripts/lint/common/tag_refs.py" "$dest/scripts/lint/common/"
 git -C "$dest" init -q
 git -C "$dest" -c user.email=e@e -c user.name=e add -A
 git -C "$dest" -c user.email=e@e -c user.name=e commit -qm "答えの前"

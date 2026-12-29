@@ -17,6 +17,7 @@
 （前の行に触れているだけ）と、廃止した行が置き換え先として指している行からの参照。範囲（/6〜/8）の中ほどの番号。
 決定の記録と上流の変更の提案からの参照。S-21/D-02018 のように書類の種類だけで、その種類の書類が2つ以上あるもの。
 設計書の行の「S-xx-xxx/D-xxxxx/n」「D-xxxxx の [n]」がない行を指しているのは COMMON-007 が止めるので、ここでは重ねて出さない。
+テストの @Tag が廃止した行・ない行を指すのは COMMON-023（tag_refs.py）が見る。
 参照を書かずに、同じ決まりを別の言葉で書いた行は機械ではつながらない。書き手の決まりと点検（base-design-review）で減らす。
 """
 import os
@@ -60,7 +61,7 @@ def main(argv):
     root = argv[0] if argv else (os.environ.get("TAZUNA_ROOT") or os.getcwd())
     if not os.path.isdir(os.path.join(root, "docs", "design")):
         return 0
-    g = refs.Graph(root)
+    g = refs.Graph(root, code=False)
     ch = refs.changes(root, g, base) if base else {}
 
     # 1. 廃止した行・ない行を指している

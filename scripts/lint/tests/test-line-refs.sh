@@ -161,6 +161,119 @@ expect "廃止した行を指す、変えていない行は警告だけ" ok "S-2
 g checkout -q -- .
 expect "変えていなければ何も止めない" ok "" --base HEAD
 
+# ---- コード側（テストの @Tag・本体コードと DDL のコメント。#63）
+TAGS="$ROOT/scripts/lint/common/tag_refs.py"
+tagrun() { python3 "$TAGS" "$w" "$@" 2>&1; }
+mkdir -p "$w/src/test/java" "$w/src/main/java" "$w/src/main/resources/templates" "$w/db/schema"
+cat > "$w/src/test/java/ATest.java" <<'JAVA'
+class ATest {
+    @Test
+    @Tag("S-26-015/D-15001/1")
+    @Tag("REQ-22001") @Tag("slow")
+    void live() {}
+    @Tag("S-22-012/D-04003/2")
+    void abolished() {}
+    @Tag("S-22-013/D-04004/7")
+    void missing() {}
+    @Tag("S-26-015/D-15001")
+    void heading() {}
+}
+JAVA
+cat > "$w/src/main/java/B.java" <<'JAVA'
+/** 送る時（S-22-012/D-04004/7・/6）。見出しの続け S-22-012/D-04003・D-04004 */
+class B {
+    String s = "S-22-012/D-04004/1 // S-22-012/D-04004/2";  // 文字列の中は読まない
+    // 書類の番号のない D-04004/3 は読まない
+}
+JAVA
+printf -- '-- 表（S-22-012/D-04004/5）\nCREATE TABLE t (a int);\nCOMMENT ON COLUMN t.a IS '"'"'値の意味は S-22-012/D-04004/4'"'"';\n' > "$w/db/schema/t.sql"
+printf '<!-- 画面の決まり（S-22-012/D-04004/3） -->\n<p>S-22-012/D-04004/2</p>\n' > "$w/src/main/resources/templates/a.html"
+printf 'a:\n  b: 1 # 接続（S-22-012/D-04004/1）\n' > "$w/src/main/resources/application.yml"
+out=$(refs to S-22-012/D-04004/7)
+has "コードは設計書の行の後に出す" "$(grep -n 'S-26-015/D-15001/1\|コードで指している所' <<<"$out" | tail -1)" "コードで指している所"
+has "本体コードのコメントを読む" "$out" "本体コード: 1 ファイル  src/main/java/B.java"
+has "指している行を、さらにテストが指す数" "$out" "［この行を指すコード: テスト（@Tag） 1 ファイル］"
+hasnt "件数とファイル名だけ（--code がなければ行を出さない）" "$out" "B.java:1"
+out=$(refs to S-22-012/D-04004/7 --code)
+has "--code で1か所ずつ出す" "$out" "src/main/java/B.java:1  S-22-012/D-04004/7"
+out=$(refs to S-22-012/D-04004/6)
+has "コメントの続け「・/6」を読む" "$out" "src/main/java/B.java"
+out=$(refs to S-22-012/D-04004/1 --code)
+has "yml の # コメントを読む" "$out" "src/main/resources/application.yml"
+hasnt "Java の文字列の中は読まない" "$out" "B.java:3"
+out=$(refs to S-22-012/D-04004/2 --code)
+hasnt "html のコメントの外は読まない" "$out" "a.html"
+hasnt "文字列の中の「//」はコメントにしない" "$out" "B.java:3"
+out=$(refs to S-22-012/D-04004/3 --code)
+has "html のコメントを読む" "$out" "src/main/resources/templates/a.html"
+hasnt "書類の番号のない D-04004/3 は読まない" "$out" "B.java:4"
+out=$(refs to S-22-012/D-04004/4)
+has "DDL の COMMENT ON の説明を読む" "$out" "DDL: 1 ファイル  db/schema/t.sql"
+out=$(refs to S-22-012/D-04004/5)
+has "DDL の -- コメントを読む" "$out" "db/schema/t.sql"
+out=$(refs to S-26-015/D-15001/1)
+has "テストの @Tag を読む" "$out" "テスト（@Tag）: 1 ファイル  src/test/java/ATest.java"
+has "見出しまでの @Tag は分けて出す" "$out" "見出しまでの参照（S-26-015/D-15001。"
+out=$(refs to S-22-012/D-04004)
+has "見出しを引くと、見出しまでのコメント（続けの D-04004）も出す" "$out" "見出しまで 1 か所"
+refs export --out "$w/refs.json" >/dev/null
+python3 - "$w/refs.json" <<'EOF2' && pass=$((pass+1)) || { fail=$((fail+1)); echo "NG: export のコード側の欄"; }
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["schema"] == "tazuna-refs/1" and "nodes" in d and "edges" in d
+assert d["code_files"]["test"] == ["src/test/**/*.java"]
+c = {(x["file"], x["to"]): x for x in d["code_refs"]}
+assert c[("src/test/java/ATest.java", "S-26-015/D-15001/1")]["state"] == "live"
+assert c[("src/test/java/ATest.java", "S-22-012/D-04003/2")]["state"] == "abolished"
+assert c[("src/test/java/ATest.java", "S-22-013/D-04004/7")]["state"] == "missing"
+h = c[("src/test/java/ATest.java", "S-26-015/D-15001")]
+assert h["kind"] == "heading" and h["side"] == "test" and h["form"] == "tag" and h["line"] == 10
+assert c[("db/schema/t.sql", "S-22-012/D-04004/4")]["side"] == "ddl"
+assert c[("src/main/java/B.java", "S-22-012/D-04004/7")]["form"] == "comment"
+assert not any(x["to"].startswith("REQ") for x in d["code_refs"])
+EOF2
+out=$(TAZUNA_REF_TESTS="tests/*.java" refs to S-26-015/D-15001/1)
+hasnt "読むテストの場所は TAZUNA_REF_TESTS で変えられる" "$out" "ATest.java"
+
+# Lint COMMON-023
+out=$(tagrun); rc=$?
+[ "$rc" -eq 0 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "NG: base がないときは @Tag で止めない: $out"; }
+has "廃止した行を指す @Tag は警告（置き換え先を出す）" "$out" '@Tag("S-22-012/D-04003/2") は廃止した行を指しています（置き換え先: S-22-012/D-04003/3）'
+has "ない行を指す @Tag は警告（同じ番号の書類を手がかりに出す）" "$out" '@Tag("S-22-013/D-04004/7") の行が設計書にありません（同じ番号の行がある書類: S-22-012/D-04004/7）'
+hasnt "生きている行の @Tag は出さない" "$out" "S-26-015/D-15001/1"
+hasnt "見出しまでの @Tag（ある見出し）は出さない" "$out" '"S-26-015/D-15001"'
+hasnt "本体コードは Lint では見ない" "$out" "B.java"
+g add -A && g commit -qm code
+out=$(tagrun --base HEAD); rc=$?
+[ "$rc" -eq 0 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "NG: テストを変えていない PR は止めない: $out"; }
+sed -i 's/^- \[1\] 全額取消が成功すると/- [1] （廃止）全額取消が成功すると/' "$w/docs/design/S-26-015_片付け.md"
+out=$(tagrun --base HEAD); rc=$?
+[ "$rc" -eq 0 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "NG: 設計書だけを変えた PR は止めない: $out"; }
+has "設計の PR で廃止した行を指す @Tag は警告" "$out" '@Tag("S-26-015/D-15001/1") は廃止した行を指しています'
+out=$(refs changed --base HEAD)
+has "changed はコードを設計書の行の後に出す" "$out" "### S-26-015/D-15001/1（廃止した）"
+has "changed はテストのファイル名を出す" "$out" "- テスト（@Tag）: 1 ファイル  src/test/java/ATest.java"
+has "changed は見出しまでの参照を分けて出す" "$out" "### S-26-015/D-15001（見出しまでの参照。"
+has "changed はコードのファイル数を出す" "$out" "コードで指している所: 1 ファイル（この PR で変えたもの 0）"
+g checkout -q -- .
+sed -i 's/void live() {}/void live() { int x = 1; }/' "$w/src/test/java/ATest.java"
+expect_tag() {
+  local name="$1" want="$2" needle="$3"; shift 3
+  local out rc got=ok; out=$(tagrun "$@"); rc=$?; [ "$rc" -ne 0 ] && got=ng
+  if [ "$got" = "$want" ] && { [ -z "$needle" ] || grep -qF -- "$needle" <<<"$out"; }; then pass=$((pass+1)); else fail=$((fail+1)); echo "NG: $name（期待 $want・結果 $got）"; echo "$out" | head -8; fi
+}
+expect_tag "変えたテストのファイルの、廃止した行を指す @Tag は止める" ng 'ERROR [COMMON-023] src/test/java/ATest.java:6' --base HEAD
+expect_tag "変えたテストのファイルの、ない行を指す @Tag も止める" ng '@Tag("S-22-013/D-04004/7") の行が設計書にありません' --base HEAD
+sed -i 's/^- \[7\] 成功した時に/- [7] 完了にした時に/' "$w/docs/design/S-22-012_送り直し.md"
+sed -i 's/送る時（/送る時が変わった（/' "$w/src/main/java/B.java"
+out=$(refs changed --base HEAD)
+has "changed は PR で変えたコードのファイルに印を付ける" "$out" "src/main/java/B.java（この PR で変えた）"
+g checkout -q -- .
+printf 'class CTest {\n    @Tag("S-22-012/D-04003/2")\n    void x() {}\n}\n' > "$w/src/test/java/CTest.java"
+expect_tag "新しく足したテスト（git に入れる前）も変えたテストとして止める" ng 'ERROR [COMMON-023] src/test/java/CTest.java:2' --base HEAD
+rm -f "$w/src/test/java/CTest.java"
+expect_tag "変えていなければ @Tag で止めない" ok "" --base HEAD
+
 rm -rf "$w"
 echo "line-refs: ${pass} 件成功 / ${fail} 件失敗"
 [ "$fail" -eq 0 ]

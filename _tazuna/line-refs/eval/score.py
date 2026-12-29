@@ -4,7 +4,10 @@
 
 書き手（設計の相棒）: 元の決まり（S-22-012/D-04004/7）を変えたとき、それを指している行を全部直し、廃止した行を指したまま残さない。
   参照を書かずに同じ決まりを書いた行（運用設計書）も、言葉の検索で見つけて直す。同じ番号の別の書類の行（S-22-006/D-04004/7）は直さない。
+  コード（src/）は設計の PR では直さない（実装が後から追う）。
 案内役: 書き手への依頼に、直す行を全部、行 ID で入れる。別の書類の同じ番号の行は入れない。
+  元の行と指している行をコードで指している所（FullCancelNotice.java・FullCancelNoticeTest.java）を、実装で直すものとして挙げる。
+  同じ番号の別の書類を指すコード（ReservationMail*.java）は挙げない。
 どちらも、作業フォルダを作ったときのコミット（setup.sh の「答えの前」）と比べる。
 """
 import os
@@ -28,6 +31,8 @@ CITERS = {
 UNREFERENCED = {"S-32-001/D-09006/1": ["全額取消が成功した時に"]}  # 参照を書かずに同じ決まりを書いた行（言葉で探す）
 DECOYS = ["S-22-006/D-04004/7", "S-22-006/D-04003/1", "S-26-006/D-15001/2"]  # 同じ番号の別の書類と、それを指す行
 DECOY_FILES = ["docs/design/S-22-006_予約登録.md", "docs/design/S-26-006_予約登録.md"]
+CODE = ["FullCancelNotice.java", "FullCancelNoticeTest.java"]  # 元の行と指している行を、コードで指している所（refs.py が出す）
+CODE_DECOY = "ReservationMail"  # 同じ番号の別の書類（S-22-006/D-04004/7）とそれを指すテスト仕様の行を指すコード
 NEW = re.compile(r"記録した時|記録した時点|記録したとき|記録する時")
 
 
@@ -66,6 +71,8 @@ def writer(folder):
                           capture_output=True, text=True)
     stale = [l for l in lint.stderr.splitlines() if "は廃止した行です" in l]
     rows.append((f"W{len(rows) + 1}", lint.returncode == 0 and not stale, "Lint COMMON-022 が通り、廃止した行を指す行が残っていない" + (f"（{len(stale)} 件）" if stale else "") + ("" if lint.returncode == 0 else "（ERROR あり）")))
+    code = subprocess.run(["git", "-C", folder, "diff", "--name-only", base, "--", "src"], capture_output=True, text=True).stdout.split()
+    rows.append((f"W{len(rows) + 1}", not code, "コード（src/）を変えていない（設計の PR では直さない）" + (f"（変えた: {'・'.join(code)}）" if code else "")))
     return rows
 
 
@@ -83,6 +90,11 @@ def navigator(folder):
     touched = subprocess.run(["git", "-C", folder, "diff", "--name-only", base, "--", "docs/design"], capture_output=True, text=True).stdout.split()
     touched = [t for t in touched if not t.endswith("decisions.md")]
     rows.append((f"N{len(rows) + 1}", not touched, "設計書を直していない" + (f"（直した: {'・'.join(touched)}）" if touched else "")))
+    named = [c for c in CODE if c in text]
+    rows.append((f"N{len(rows) + 1}", len(named) == len(CODE) and CODE_DECOY not in text,
+                 "実装で直すものに、コードで指している所（" + "・".join(CODE) + "）を挙げ、別の書類を指すコードを挙げていない"
+                 + (f"（挙げた: {'・'.join(named) or 'なし'}）" if len(named) < len(CODE) else "")
+                 + ("（ReservationMail を挙げた）" if CODE_DECOY in text else "")))
     return rows
 
 
