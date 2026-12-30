@@ -61,6 +61,8 @@ harness:
     - |
       if [ -n "${CI_MERGE_REQUEST_IID:-}" ]; then
         export TAZUNA_IS_PR=1 DESIGN_BASE_REF="origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+        # 点検の記録のファイル名（docs/review/<種類>/<ブランチ名>.tsv）。MR のパイプラインは名前のないコミットで動くため
+        export TAZUNA_BRANCH="$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME"
         # ドラフトの MR では、設計書の点検の確認を警告にする（CI_MERGE_REQUEST_DRAFT は GitLab 16 以降）
         export TAZUNA_PR_DRAFT="${CI_MERGE_REQUEST_DRAFT:-}"
         TAZUNA_PR_BODY=$(python3 scripts/report/gitlab.py mr-body); export TAZUNA_PR_BODY

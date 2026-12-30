@@ -2,6 +2,7 @@
 # scripts/design/review_record.py（COMMON-011）の自己テスト。
 # 点検の記録がない・古い・止める種別が残る・質問が issue になっていない、を PR では止め、手元とドラフトでは警告にする。
 set -u
+unset TAZUNA_BRANCH GITHUB_HEAD_REF CI_MERGE_REQUEST_SOURCE_BRANCH_NAME CI_COMMIT_BRANCH DESIGN_BASE_REF TAZUNA_IS_PR TAZUNA_PR_DRAFT
 cd "$(dirname "$0")/../../.." || exit 2
 ROOT="$PWD"; PY="$ROOT/scripts/design/review_record.py"; SNAP="$ROOT/scripts/lint/tests/snapshot-for-test.py"
 pass=0; fail=0
@@ -209,6 +210,128 @@ g commit -qam old; g branch -f main HEAD
 c; want ok "向き先にある以前の書き方の記録も通す"
 echo "$out" | grep -q 'WARN' && ng "向き先にある以前の書き方は警告しない: $out" || ok
 c TAZUNA_PR_DRAFT=1 DESIGN_BASE_REF=; [ $rc -eq 0 ] && ok || ng "手元（比べる元なし）でも以前の書き方を通す: $out"
+rm -rf "$w"
+
+# PR ごとの記録（#51）: 記録は docs/review/<種類>/<ブランチ名>.tsv。指紋は変えた行と影響の範囲（参照する・される行）から取る
+w=$(mktemp -d); mkdir -p "$w/docs/design"
+python3 "$SNAP" "$w/docs/design/ID設計.md" "S-22-001|予約登録|" "S-22-002|予約変更|" "S-22-003|予約照会|"
+A="$w/docs/design/S-22-001_予約登録.md"; B="$w/docs/design/S-22-002_予約変更.md"; C="$w/docs/design/S-22-003_予約照会.md"
+printf '# S-22-001 処理設計書：予約登録\n\n## D-03002 相関チェック\n\n- [1] 合計は1人以上であること（上限は [2]）\n- [2] 合計は9人以下であること\n' > "$A"
+printf '# S-22-002 処理設計書：予約変更\n\n## D-03002 相関チェック\n\n- [1] 人数の下限は登録と同じ（S-22-001/D-03002/1）\n' > "$B"
+printf '# S-22-003 処理設計書：予約照会\n\n## D-03002 相関チェック\n\n- [1] 予約番号は必須\n' > "$C"
+g() { git -C "$w" -c user.email=t@t -c user.name=t "$@"; }
+R() { (cd "$w" && env TAZUNA_ROOT="$w" "$@"); }
+g init -q -b main && g add -A && g commit -qm base
+# 記録を付ける: begin が作ったファイルに表を書き、stamp する（整合と技術）
+review() {
+  for k in 整合 技術; do
+    p=$(R python3 "$PY" path --kind $k)
+    R python3 "$PY" begin --kind $k >/dev/null || ng "begin（$k）"
+    printf '種別\t根拠の行ID\t指摘\t扱い\n' >> "$w/$p"
+    R python3 "$PY" stamp --kind $k "$@" >/dev/null 2>&1 || ng "stamp（$k）"
+  done
+}
+c() { out=$(cd "$w" && env TAZUNA_ROOT="$w" TAZUNA_IS_PR=1 DESIGN_BASE_REF=main "$@" python3 "$PY" check 2>&1); rc=$?; }
+want() { if { [ "$1" = ok ] && [ $rc -eq 0 ]; } || { [ "$1" = ng ] && [ $rc -ne 0 ]; }; then ok; else ng "$2（rc=$rc）: $out"; fi; }
+names=$(cd "$ROOT/scripts/design" && python3 -c "
+import review_record as r
+print(r.record_name('feature/a b:c'), r.record_name('過去'), r.record_name('.x'), len(r.record_name('a/' * 200)))")
+[ "$names" = "feature_a_b_c 過去_ x 69" ] && ok || ng "ブランチ名をファイル名にする（/・空白・: は _、過去 は 過去_、頭の . は取る、長い名前は縮める）: $names"
+g checkout -q -b feature/a
+sed -i 's/1人以上/2人以上/' "$A"; g commit -qam a1
+c; want ng "PR の記録がなければ止める"
+echo "$out" | grep -q 'docs/review/設計書の点検/feature_a.tsv' && ok || ng "作る記録のファイルを示す: $out"
+review --diff main
+rec="$w/docs/review/設計書の点検/feature_a.tsv"
+head -1 "$rec" | grep -q '^# 点検した範囲の指紋: [0-9a-f]\{12\}（比べる元 main。変えた行 1・範囲 3 行）$' && ok || ng "範囲の指紋を付ける（変えた行・参照する行・参照される行）: $(head -2 "$rec")"
+[ ! -e "$w/docs/review/設計書の点検.tsv" ] && ok || ng "前の形のファイルは作らない"
+g add -A; g commit -qm review
+c; want ok "範囲の指紋が今と同じなら通す"
+# ほかのブランチ（feature/b）が関係ない設計書を変え、その記録と一緒に main に入れる
+g checkout -q main; g checkout -q -b feature/b
+sed -i 's/必須/必須で、10桁/' "$C"; g commit -qam b1
+review; g add -A; g commit -qm review-b
+g checkout -q main; g merge -q --no-ff feature/b -m 'merge b'
+g checkout -q feature/a
+g merge -q --no-edit main >/dev/null 2>&1 && ok || ng "2つのブランチの記録はぶつからない（ファイルが分かれる）"
+ls "$w/docs/review/設計書の点検/" | tr '\n' ' ' | grep -q 'feature_a.tsv feature_b.tsv' && ok || ng "記録が2つのファイルに分かれる: $(ls "$w/docs/review/設計書の点検/")"
+c; want ok "関係ない設計書の変更を取り込んでも古くならない"
+c DESIGN_BASE_REF=; want ok "手元（比べる元なし）では、記録に残した比べる元で比べる"
+# 影響の範囲の行（変えた行を参照する行）を、ほかの PR が変えて main に入れた
+g checkout -q main; sed -i 's/登録と同じ/登録と同じ。団体は別/' "$B"; g commit -qam c1
+g checkout -q feature/a; g merge -q --no-edit main
+c; want ng "影響の範囲の行をほかの人が変えたら古くなる"
+echo "$out" | grep -q '影響の範囲' && ok || ng "影響の範囲が変わったことを伝える: $out"
+# 点検し直して付け直せば通す。さらに、変えた行を指す行をほかの人が足しても古くなる
+review; g add -A; g commit -qm re-review
+c; want ok "点検し直せば通す"
+g checkout -q main; printf -- '- [2] 照会の人数も登録と同じ（S-22-001/D-03002/1）\n' >> "$C"; g commit -qam c2
+g checkout -q feature/a; g merge -q --no-edit main
+c; want ng "変えた行を指す行をほかの人が足したら古くなる"
+review; g add -A; g commit -qm re-review2
+# （案）の印だけを付け外ししても古くならない
+sed -i 's/2人以上/（案）2人以上/' "$A"; c "TAZUNA_PR_BODY=設計の段階: 土台"; want ok "範囲の行の（案）の印だけなら古くならない"; g checkout -q -- "$A"
+# 人が確かめた差分（範囲の指紋のとき）: 前の点検のコミットを範囲の指紋で探す
+sed -i 's/2人以上/3人以上/' "$A"; g commit -qam a2
+c; want ng "記録の後に自分の変えた行を直せば古くなる"
+for k in 整合 技術; do R python3 "$PY" stamp --kind $k --confirmed-by Masato >/dev/null 2>&1 || ng "stamp --confirmed-by（範囲の指紋・$k）"; done
+grep -q '^# 人が確かめた差分: [0-9a-f]\{7\}\.\.[0-9a-f]\{7\}（確かめ: Masato ' "$rec" && ok || ng "範囲の指紋でも人が確かめた差分を残す: $(head -3 "$rec")"
+c; want ok "人が確かめた差分で範囲の指紋を付け直せば通す"
+g add -A; g commit -qm confirmed
+# ほかの記録に閉じていない行があっても、この PR は止めない（警告で数える）
+printf '食い違い\tS-22-003/D-03002/1\t桁が画面と違う\t\n' >> "$w/docs/review/設計書の点検/feature_b.tsv"; g commit -qam 'b open'
+g checkout -q main; g merge -q --no-edit feature/a >/dev/null 2>&1; g checkout -q feature/a
+g checkout -q -b feature/d; sed -i 's/9人以下/8人以下/' "$A"; g commit -qam d1; review; g add -A; g commit -qm review-d
+c; want ok "ほかの記録の閉じていない行では止めない"
+echo "$out" | grep -q 'WARN.*ほかの設計書の点検の記録に、閉じていない止める指摘・質問が 1 件' && ok || ng "ほかの記録の閉じていない行を数える: $out"
+sed -i 's/画面と違う\t$/画面と違う\t受け入れる: 次の版で直す（Masato 2026-12-30）/' "$w/docs/review/設計書の点検/feature_b.tsv"
+printf '質問\tS-22-003/D-03002/1\t桁は何桁か\t\n' >> "$w/docs/review/設計書の点検/feature_b.tsv"
+c; want ng "この PR で変えたほかの記録の閉じていない行は止める"
+g checkout -q -- docs/review
+# 全体の点検: 設計書全体の指紋。この PR で足した全体の記録は、設計書のどこを変えても古くなる
+g checkout -q main; g merge -q --no-edit feature/d >/dev/null 2>&1; g checkout -q -b review/full
+sed -i 's/必須で、10桁/必須で、12桁/' "$C"; g commit -qam fix-by-full
+for k in 整合 技術; do
+  R python3 "$PY" begin --full --kind $k >/dev/null
+  p=$(ls "$w"/docs/review/全体/*_$([ $k = 整合 ] && echo 設計書の点検 || echo 技術の点検).tsv)
+  printf '種別\t根拠の行ID\t指摘\t扱い\n' >> "$p"; R python3 "$PY" stamp --full --kind $k >/dev/null 2>&1 || ng "stamp --full（$k）"
+done
+full=$(ls "$w"/docs/review/全体/*_設計書の点検.tsv)
+basename "$full" | grep -q '^[0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}_設計書の点検.tsv$' && head -1 "$full" | grep -q '^# 点検した設計書の指紋: ' && ok || ng "全体の記録は日付の名前で、設計書全体の指紋: $full $(head -1 "$full")"
+g add -A; g commit -qm full
+c; want ok "この PR で足した全体の点検が今の設計書に対するものなら、PR ごとの記録は要らない"
+fr() { (cd "$ROOT/scripts/design" && python3 -c "
+import review_record as r
+st = r.read_record('$full')[0]
+print(r.fresh('$w', '$w/docs/design', st))"); }
+[ "$(fr)" = True ] && ok || ng "全体の記録は今の設計書に対するもの"
+printf -- '- [3] 予約番号は英数字\n' >> "$C"; g commit -qam c3
+[ "$(fr)" = False ] && ok || ng "全体の記録は、設計書のどこを変えても古くなる"
+c; want ng "PR で足した全体の記録が古ければ止める"
+rm -rf "$w"
+
+# 移し替え（migrate）: 前の形の1つのファイルを …/過去.tsv に移す。中身はそのまま。移した後も読み、止める扱いは変えない
+w=$(mktemp -d); mkdir -p "$w/docs/design" "$w/docs/review"
+python3 "$SNAP" "$w/docs/design/ID設計.md" "S-22-001|予約登録|"
+A="$w/docs/design/S-22-001_予約登録.md"
+printf '# S-22-001 処理設計書：予約登録\n\n## D-03002 相関チェック\n\n- [1] 合計は1人以上であること\n' > "$A"
+printf '# 点検した設計書の指紋: 529cf0593b62\n# 人の確かめ: e7f0ee6〜88f9760 の差分は Masato が確かめた（2026-12-28）\n種別\t根拠の行ID\t指摘\t扱い\n実装へ\tS-22-001/D-03002/1\t境界の場面\t\n食い違い\tS-22-001/D-03002/1\t画面と違う\t受け入れる: 次の版（Masato 2026-12-05）\n' > "$w/docs/review/設計書の点検.tsv"
+printf '# 点検した設計書の指紋: 529cf0593b62\n種別\t根拠の行ID\t指摘\t扱い\n' > "$w/docs/review/技術の点検.tsv"
+g init -q -b main && g add -A && g commit -qm base
+c; want ok "移す前（前の形）も設計書を変えていない PR は止めない"
+out=$(R python3 "$PY" check 2>&1); echo "$out" | grep -q 'migrate で' && ok || ng "手元では前の形の記録に移し替えを勧める: $out"
+before=$(cat "$w/docs/review/設計書の点検.tsv")
+R python3 "$PY" migrate >/dev/null
+[ -f "$w/docs/review/設計書の点検/過去.tsv" ] && [ -f "$w/docs/review/技術の点検/過去.tsv" ] && [ ! -e "$w/docs/review/設計書の点検.tsv" ] && ok || ng "migrate は …/過去.tsv に移す"
+[ "$(cat "$w/docs/review/設計書の点検/過去.tsv")" = "$before" ] && ok || ng "migrate は中身を変えない"
+g status --short | grep -q '^R' && ok || ng "git で追っているファイルは git mv で移す: $(g status --short)"
+g commit -qm migrate
+n=$(cd "$ROOT/scripts/design" && python3 -c "import review_record as r; print(sorted(r.impl_items('$w').items()))")
+echo "$n" | grep -q "境界の場面" && ok || ng "移した記録の「実装へ」も転記に添える: $n"
+g checkout -q -b feature/x; sed -i 's/1人以上/2人以上/' "$A"; g commit -qam x
+c; want ng "移した後の設計の PR は、PR ごとの記録がなければ止める（過去の記録では足りない）"
+review; g add -A; g commit -qm review
+c; want ok "移した後の設計の PR は、PR ごとの記録で通す（過去の記録の以前の書き方は向き先にあるので止めない）"
 rm -rf "$w"
 
 echo "review-record: ${pass} 件成功 / ${fail} 件失敗"

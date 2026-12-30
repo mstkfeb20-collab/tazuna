@@ -294,11 +294,13 @@ def old_text(root, base, rel):
     return r.stdout if r.returncode == 0 else None
 
 
-def changes(root, graph, base):
-    """base（分かれ目に直す）と比べた、行と場所の変わり方。
+def changes(root, graph, base, exact=False):
+    """base（分かれ目に直す。exact なら base のコミットそのもの）と比べた、行と場所の変わり方。
     {id: 状態}。状態は 足した・変えた・廃止した・印を変えた（人の決定の印や行の頭の（案）だけを変えた）・消した。場所（モック・提案）は 足した・変えた。
-    置き換えられた DR（この PR で置き換える行を足した）は 置き換えた"""
-    base = merge_base(root, base)
+    置き換えられた DR（この PR で置き換える行を足した）は 置き換えた。
+    graph は root と別の場所（あるコミットの写し）を読んだものでもよい（git は root で引く）"""
+    if not exact:
+        base = merge_base(root, base)
     out = {}
     for inst, name in sorted(graph.files.items()):
         rel = f"docs/design/{name}"

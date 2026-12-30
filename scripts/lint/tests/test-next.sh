@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # scripts/report/next.py（案内役）の自己テスト。GitHub は見ない（--local）。
 set -u
+unset TAZUNA_BRANCH  # 点検の記録の名前（CI の Lint が export する）を、自己テストの中の別のリポジトリに効かせない
 cd "$(dirname "$0")/../../.." || exit 2
 ROOT="$PWD"; PY="$ROOT/scripts/report/next.py"; SNAP="$ROOT/scripts/lint/tests/snapshot-for-test.py"; pass=0; fail=0
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT

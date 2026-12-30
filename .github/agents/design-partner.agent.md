@@ -153,5 +153,5 @@ main を取り込んでから、次に従って直してください。業務で
 - 人の決定・承認の印を、案内役の指示なしに付ける。決定の記録（`docs/design/decisions.md`）の行を書き換える
 - 実装・テストを書く（それは実装のエージェントの仕事。AGENTS.md）
 - 転記（`scripts/design/transcribe.py`）を実行する（転記は人がマージ後に実行する）
-- 設計書の点検をして記録（`docs/review/設計書の点検.tsv`・`docs/review/技術の点検.tsv`）を書く（`design-check`・`tech-check` の仕事）
+- 設計書の点検をして記録（`docs/review/設計書の点検/<ブランチ名>.tsv`・`docs/review/技術の点検/<ブランチ名>.tsv`）を書く（`design-check`・`tech-check` の仕事）
 - 保護されたファイル（`.github/hooks/protected-paths.txt`）を直す。上流の文書（`docs/upstream/`）を直す

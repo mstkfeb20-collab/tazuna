@@ -2,6 +2,7 @@
 # GitLab で運用するときの道具（scripts/report/gitlab.py と、案内役 next.py の GitLab の読み取り）の自己テスト。
 # GitLab の API は、手元で動かすまね（gitlab-mock.py）で代える。
 set -u
+unset TAZUNA_BRANCH  # 点検の記録の名前（CI の Lint が export する）を、自己テストの中の別のリポジトリに効かせない
 cd "$(dirname "$0")/../../.." || exit 2
 ROOT="$PWD"; pass=0; fail=0
 w=$(mktemp -d)
@@ -119,6 +120,41 @@ check "変わるものがなければ何もしない" "転記で変わるもの�
 git -C "$t" stash pop -q
 out=$(cd "$t" && TAZUNA_GITLAB_TOKEN= GITLAB_TOKEN= TAZUNA_ROOT="$t" python3 "$ROOT/scripts/report/gitlab.py" transcribe-mr main "$w/body.md" 2>&1); rc=$?
 [ $rc -ne 0 ] && grep -q "手元で python3 scripts/design/transcribe.py" <<<"$out" && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "NG: 出せなければジョブを失敗にし、手元での転記を案内する（$rc）: $out"; }
+
+# 点検の記録（#51）: GitLab の MR のパイプラインでも、向き先のブランチの名前とソースのブランチの名前から GitHub と同じ判定になる
+r="$w/rv"; mkdir -p "$r/docs/design"
+python3 "$ROOT/scripts/lint/tests/snapshot-for-test.py" "$r/docs/design/ID設計.md" "S-22-001|予約登録|" "S-22-002|予約変更|" "S-22-003|予約照会|"
+printf '# S-22-001 処理設計書：予約登録\n\n## D-03002 相関チェック\n\n- [1] 合計は1人以上であること\n' > "$r/docs/design/S-22-001_予約登録.md"
+printf '# S-22-002 処理設計書：予約変更\n\n## D-03002 相関チェック\n\n- [1] 下限は登録と同じ（S-22-001/D-03002/1）\n' > "$r/docs/design/S-22-002_予約変更.md"
+printf '# S-22-003 処理設計書：予約照会\n\n## D-03002 相関チェック\n\n- [1] 予約番号は必須\n' > "$r/docs/design/S-22-003_予約照会.md"
+rg() { git -C "$r" -c user.email=t@t -c user.name=t "$@"; }
+RR="$ROOT/scripts/design/review_record.py"
+rg init -q -b main && rg add -A && rg commit -qm base && rg checkout -q -b feature/a
+sed -i 's/1人以上/2人以上/' "$r/docs/design/S-22-001_予約登録.md"; rg commit -qam a
+for k in 整合 技術; do
+  (cd "$r" && TAZUNA_ROOT="$r" python3 "$RR" begin --kind $k >/dev/null && p=$(TAZUNA_ROOT="$r" python3 "$RR" path --kind $k) \
+    && printf '種別\t根拠の行ID\t指摘\t扱い\n' >> "$p" && TAZUNA_ROOT="$r" python3 "$RR" stamp --kind $k >/dev/null 2>&1)
+done
+rg add -A; rg commit -qm review
+# GitHub: PR の CI はソースを向き先にマージしたコミット（HEAD は名前なし）。GitLab（Free）: ソースのブランチの先頭（名前なし）
+judge() {  # judge <名前>: GitHub と GitLab の両方で check し、結果を「GitHub=rc GitLab=rc」で返す
+  rg update-ref refs/remotes/origin/main main
+  rg checkout -q --detach feature/a; rg merge -q --no-edit origin/main >/dev/null 2>&1
+  (cd "$r" && env -u CI_MERGE_REQUEST_IID TAZUNA_ROOT="$r" TAZUNA_IS_PR=1 DESIGN_BASE_REF=origin/main GITHUB_WORKSPACE="$r" GITHUB_HEAD_REF=feature/a \
+    python3 "$RR" check >/dev/null 2>&1); gh_rc=$?
+  rg checkout -q --detach feature/a
+  (cd "$r" && export CI_PROJECT_DIR="$r" CI_MERGE_REQUEST_TARGET_BRANCH_NAME=main CI_MERGE_REQUEST_SOURCE_BRANCH_NAME=feature/a CI_MERGE_REQUEST_IID=9 && \
+    TAZUNA_ROOT="$r" TAZUNA_IS_PR=1 DESIGN_BASE_REF="origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" python3 "$RR" check >/dev/null 2>&1); gl_rc=$?
+  rg checkout -q feature/a
+  echo "GitHub=$gh_rc GitLab=$gl_rc"
+}
+got=$(judge); [ "$got" = "GitHub=0 GitLab=0" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "NG: 点検した記録は GitHub でも GitLab でも通る: $got"; }
+rg checkout -q main; sed -i 's/必須/必須で10桁/' "$r/docs/design/S-22-003_予約照会.md"; rg commit -qam unrelated; rg checkout -q feature/a
+got=$(judge); [ "$got" = "GitHub=0 GitLab=0" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "NG: 関係ない変更が main に入っても、どちらも古くしない: $got"; }
+rg checkout -q main; sed -i 's/登録と同じ/登録と同じ。団体は別/' "$r/docs/design/S-22-002_予約変更.md"; rg commit -qam related; rg checkout -q feature/a
+got=$(judge); [ "$got" = "GitHub=1 GitLab=0" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "NG: 範囲の行が main で変わったとき、GitHub はマージした中身で止め、GitLab（Free）はリベースの前はまだ気づかない: $got"; }
+rg rebase -q main >/dev/null 2>&1
+got=$(judge); [ "$got" = "GitHub=1 GitLab=1" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "NG: リベースしてからパイプラインを流せば、GitLab でも GitHub と同じく止める: $got"; }
 
 echo "gitlab: ${pass} 件成功 / ${fail} 件失敗"
 [ "$fail" -eq 0 ]

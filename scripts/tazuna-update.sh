@@ -164,6 +164,10 @@ if [ "$id_changed" -eq 1 ]; then
   echo "  $step. $OUT/ の差分を見て案件の $XLSX に反映し、python3 scripts/design/id_design.py export と paint を実行する（新しいツールが型の新しい列や項目を前提にしていることがある）"
   step=$((step + 1))
 fi
+if [ -f "docs/review/設計書の点検.tsv" ] || [ -f "docs/review/技術の点検.tsv" ]; then
+  echo "  $step. 点検の記録が前の形（docs/review/設計書の点検.tsv など1つのファイル）です。取り込みの PR とは別に、python3 scripts/design/review_record.py migrate で docs/review/<種類>/過去.tsv に移す PR を出す（移すまでも読む。harness/how-to-develop.md の「複数人で並行して設計するとき」）"
+  step=$((step + 1))
+fi
 echo "  $step. scripts/lint/run-all.sh と bash .github/hooks/tests/test-guard.sh を実行する"
 echo "  $((step + 1)). deny-commands.txt・protected-paths.txt は案件のファイルなので取り込まれない。tazuna 側の同名ファイルと見比べ、型の部分の変更を手で反映する"
 echo "  $((step + 2)). ブランチを切ってコミットし、案件リポジトリでPRを出す"
