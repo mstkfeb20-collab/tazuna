@@ -104,6 +104,8 @@ jobs:
         run: bash scripts/lint/tests/test-decision-marks.sh
       - name: Lint の自己テスト（行どうしの参照と逆引き）
         run: bash scripts/lint/tests/test-line-refs.sh
+      - name: Lint の自己テスト（行の参照の書き方と読む部品）
+        run: bash scripts/lint/tests/test-ref-grammar.sh
       - name: Lint の自己テスト（PR の本文）
         run: bash scripts/lint/tests/test-pr-body.sh
       - name: Lint の自己テスト（rule-log）

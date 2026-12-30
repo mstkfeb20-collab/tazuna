@@ -12,9 +12,9 @@ mkdir -p "$dest/.github/agents" "$dest/.github/skills/base-navigator" "$dest/scr
 cp "$ROOT/AGENTS.md" "$dest/"
 cp "$ROOT/.github/agents/design-partner.agent.md" "$dest/.github/agents/"
 cp "$ROOT/.github/skills/base-navigator/SKILL.md" "$dest/.github/skills/base-navigator/"
-cp "$ROOT/harness/how-to-develop.md" "$dest/harness/"
+cp "$ROOT/harness/how-to-develop.md" "$ROOT/harness/line-refs.md" "$dest/harness/"
 cp "$ROOT/scripts/design/refs.py" "$ROOT/scripts/design/catalog.py" "$ROOT/scripts/design/decisions.py" "$ROOT/scripts/design/code_refs.py" "$dest/scripts/design/"
-cp "$ROOT/scripts/lint/common/line_refs.py" "$ROOT/scripts/lint/common/decision_marks.py" "$ROOT/scripts/lint/common/tag_refs.py" "$dest/scripts/lint/common/"
+cp "$ROOT/scripts/lint/common/line_refs.py" "$ROOT/scripts/lint/common/decision_marks.py" "$ROOT/scripts/lint/common/tag_refs.py" "$ROOT/scripts/lint/common/ref_forms.py" "$dest/scripts/lint/common/"
 git -C "$dest" init -q
 git -C "$dest" -c user.email=e@e -c user.name=e add -A
 git -C "$dest" -c user.email=e@e -c user.name=e commit -qm "答えの前"

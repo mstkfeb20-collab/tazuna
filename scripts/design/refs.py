@@ -20,18 +20,13 @@ M-00014 の送る時の決まり S-22-012/D-04004/7 を直したとき、それ�
 廃止した行（「- [n] （廃止…」）は、指す側としては数えない（指される側としては「廃止」と出す）。
 コードは1段だけ引く（コードを指している行は辿らない）。何段も辿ると広がりすぎるので、影響がある行だけ人が次の行へ進む。
 
-参照の書き方（読む形）:
-- 別の書類の行: S-22-012/D-04004/7。続けて「・/8」「・D-04005/2」（前と同じ書類）、範囲「/13〜/16」、
-  書類の範囲「S-25-002〜004/D-13001/2」。「、D-04005/2」は本文のある書類の行と読む
-- 書類の番号を省いた形: S-20/D-05014/2（その書類の種類の書類が1つだけのとき、その書類と読む）
-- 同じ書類の行: D-04004/7（範囲・続けも同じ）、「D-04001 の [1] → [3]」
-- 同じ見出しの行: [6]・[10]〜[14]（設計書の行の本文だけ。添付・モック・記録・提案では読まない）
-- 見出しごと: S-17-001/D-04010（行の番号がないもの）。「S-13-001/D-10001 の [35]」は行
-- 人の決定の記録: DR-0017
+参照の書き方の決まり（書く形・使わない形と例）は harness/line-refs.md。読み方は scripts/design/code_refs.py の parse
+（refs.parse は同じもの）。決まりより少し広く読み（古い書き方「S-20/D-05014/2」は、その種類の書類が1つならその書類と読む。
+「、/9」は「・/9」と同じに読む）、広く読んだ分と読めないものは Lint COMMON-024 が出す。ここで足すこと:
 - 参照のある文のまとまりに「廃止」「から移した」「置き換え」などがある参照（「S-19-001/D-16009/5 から移した」）と、
   廃止した行が置き換え先として指している行からの参照は、前の行に触れているだけとして読む（history）
-モックとプロポーザルの「D-02011/3」のような書類のない参照は、同じコメントの前の参照の書類と読む。
-モックでは、それもなければ画面の ID（SC-06）が名前に入った設計書と読む。
+- モックとプロポーザルの「D-02011/3」のような書類のない参照は、同じコメントの前の参照の書類と読む。
+  モックでは、それもなければ画面の ID（SC-06）が名前に入った設計書と読む
 
 書き出し（export）の形（schema: "tazuna-refs/1"）:
   {
@@ -76,157 +71,8 @@ import code_refs  # noqa: E402
 import decisions  # noqa: E402
 
 SCHEMA = "tazuna-refs/1"
-NUM = r"(\d+)(?:\s*[〜～]\s*/?(\d+))?"
-NOT_BEFORE = r"(?<![A-Za-z0-9_/-])"  # 日本語の文字のすぐ後の参照も読む（\w は日本語の文字を含むので使わない）
-FULL = re.compile(NOT_BEFORE + r"(S-\d{2}(?:-\d{3})?)(?:[〜～](\d{3}))?/(D-\d{5})(?!\d)")
-SLASH_NUM = re.compile(r"/" + NUM + r"(?![\d/])")
-CONT_NUM = re.compile(r"\s*[・、,]\s*/" + NUM + r"(?![\d/])")
-# 「・D-04005/2」は前の参照と同じ書類。「、D-04005/2」は本文のある書類（パイロットの書き方）
-CONT_ITEM = re.compile(r"\s*・\s*(D-\d{5})(?!\d)(?:/" + NUM + r"(?![\d/]))?")
-BRACKETS = r"((?:\[\d+\](?:\s*(?:→|〜|～|、|,|・|と|から)\s*)?)+)"
-NO_BRACKETS = re.compile(r"\s*の\s*" + BRACKETS)
-LOCAL = re.compile(NOT_BEFORE + r"(D-\d{5})\s*の\s*" + BRACKETS)
-BARE_ITEM = re.compile(NOT_BEFORE + r"(D-\d{5})/" + NUM + r"(?![\d/])")
-BRACKET = re.compile(r"(?<![!A-Za-z0-9_])\[(\d+)\](?:\s*[〜～]\s*\[(\d+)\])?(?!\()")
-DR_RE = re.compile(r"(?<![A-Za-z0-9_-])DR-\d{4}(?!\d)")
 COMMENT = re.compile(r"<!--(.*?)-->", re.S)
-MAX_RANGE = 60  # これより広い範囲は書き間違いとして、はじめの番号だけを読む
-# 参照のある文のまとまり（「。」と括弧で区切る）にこれがあれば、前の行に触れているだけ（移した元・置き換えた元・作ったときの記録）
-HISTORY = re.compile(r"廃止|から移した|置き換え|の参照を|作ったとき|直したとき|を足したもの|を足して")
-
-
-def _nums(a, b):
-    """番号の並び。(番号, 範囲の中ほどか)"""
-    a = int(a)
-    if b and a <= int(b) <= a + MAX_RANGE:
-        b = int(b)
-        return [(str(i), a < i < b) for i in range(a, b + 1)]
-    return [(str(a), False)]
-
-
-def _brackets(s):
-    out = []
-    for m in BRACKET.finditer(s):
-        out += _nums(m.group(1), m.group(2))
-    return out
-
-
-def _segment(text, s, e):
-    """参照を含む文のまとまり。括弧の中なら、いちばん内側の括弧の中。括弧の外なら「。」と改行で区切った文"""
-    depth, start = 0, None
-    for i in range(s - 1, -1, -1):  # 内側の開き括弧を探す
-        c = text[i]
-        if c == "）":
-            depth += 1
-        elif c == "（":
-            if depth == 0:
-                start = i + 1
-                break
-            depth -= 1
-    if start is not None:
-        depth, end = 0, len(text)
-        for i in range(e, len(text)):
-            c = text[i]
-            if c == "（":
-                depth += 1
-            elif c == "）":
-                if depth == 0:
-                    end = i
-                    break
-                depth -= 1
-        seg = text[start:end]
-        k = s - start
-        a = max(seg.rfind("。", 0, k), -1)
-        b = seg.find("。", k)
-        return seg[a + 1:b if b >= 0 else len(seg)]
-    a = max(text.rfind("。", 0, s), text.rfind("\n", 0, s))
-    ends = [i for i in (text.find("。", e), text.find("\n", e)) if i >= 0]
-    return text[a + 1:min(ends) if ends else len(text)]
-
-
-def parse(text, inst=None, here=None, brackets=False):
-    """本文の中の参照。[{doc, item, num（見出しごとなら None）, kind, form, inner, history, start, end}]
-    doc は書類実体（S-22-012）か、番号を省いた書類の種類（S-20）か、None（同じ書類が分からない）。
-    inst は本文のある書類実体、here は本文のある見出しの項番。brackets を付けると「[n]」を同じ見出しの行として読む。
-    inner は範囲（/13〜/16）の中ほどの番号。history は前の行に触れているだけの参照（HISTORY）"""
-    refs, buf = [], list(text)
-
-    def add(docs, item, nums, form, s, e):
-        for doc in docs:
-            if not nums:
-                refs.append({"doc": doc, "item": item, "num": None, "kind": "heading", "form": "heading", "inner": False,
-                             "start": s, "end": e})
-            for i, (n, inner) in enumerate(nums):
-                refs.append({"doc": doc, "item": item, "num": n, "kind": "line", "inner": inner,
-                             "form": form if i == 0 else "chain", "start": s, "end": e})
-
-    def mask(s, e):
-        buf[s:e] = " " * (e - s)
-
-    def chain(docs, item, p):
-        """「・/8」「・D-04005/2」「〜/16」の続き。読んだところの終わりを返す"""
-        while True:
-            c = CONT_NUM.match(text, p)
-            if c:
-                add(docs, item, _nums(c.group(1), c.group(2)), "chain", c.start(), c.end())
-                p = c.end()
-                continue
-            c = CONT_ITEM.match(text, p)
-            if c and docs != [None]:
-                item = c.group(1)
-                add(docs, item, _nums(c.group(2), c.group(3)) if c.group(2) else [], "chain", c.start(), c.end())
-                p = c.end()
-                continue
-            return p
-
-    last = None
-    for m in FULL.finditer(text):
-        if buf[m.start()] == " ":
-            continue
-        doc, upto, item, p = m.group(1), m.group(2), m.group(3), m.end()
-        docs = [doc]
-        if upto and len(doc) > 4 and int(doc[5:]) < int(upto) <= int(doc[5:]) + MAX_RANGE:  # S-25-002〜004/D-13001/2
-            docs = [f"{doc[:4]}-{i:03d}" for i in range(int(doc[5:]), int(upto) + 1)]
-        form = "full" if len(doc) > 4 else "doctype"
-        s = SLASH_NUM.match(text, p)
-        if s:
-            add(docs, item, _nums(s.group(1), s.group(2)), form, m.start(), s.end())
-            p = chain(docs, item, s.end())
-        else:
-            b = NO_BRACKETS.match(text, p)
-            if b:
-                add(docs, item, _brackets(b.group(1)), form, m.start(), b.end())
-                p = b.end()
-            else:
-                add(docs, item, [], "heading", m.start(), p)
-                p = chain(docs, item, p)
-        mask(m.start(), p)
-        last = docs
-    masked = "".join(buf)
-    for m in LOCAL.finditer(masked):
-        add([inst], m.group(1), _brackets(m.group(2)), "local", m.start(), m.end())
-        mask(m.start(), m.end())
-    masked = "".join(buf)
-    for m in BARE_ITEM.finditer(masked):
-        docs = [inst] if inst else (last or [None])
-        n0 = len(refs)
-        add(docs, m.group(1), _nums(m.group(2), m.group(3)), "item", m.start(), m.end())
-        p = chain(docs, m.group(1), m.end())
-        if docs == [None]:  # どの書類か分からない参照は読まない
-            del refs[n0:]
-        mask(m.start(), p)
-    masked = "".join(buf)
-    for m in DR_RE.finditer(masked):
-        refs.append({"doc": None, "item": None, "num": None, "dr": m.group(0), "kind": "dr", "form": "dr", "inner": False,
-                     "start": m.start(), "end": m.end()})
-        mask(m.start(), m.end())
-    if brackets and inst and here:
-        masked = "".join(buf)
-        for m in BRACKET.finditer(masked):
-            add([inst], here, _nums(m.group(1), m.group(2)), "bracket", m.start(), m.end())
-    for r in refs:
-        r["history"] = bool(HISTORY.search(_segment(text, r["start"], r["end"])))
-    return refs
+parse = code_refs.parse  # 参照の読み方は code_refs.py の1つだけ（決まりは harness/line-refs.md）
 
 
 def abolished(text):
@@ -277,7 +123,7 @@ class Graph:
             if e["state"] == "abolished" and e["from"] in self.nodes[e["to"]].get("successors", ()):
                 e["history"] = True  # 廃止した行が「この行で置き換えた」と指している行（置き換え先が元の行に触れている）
         if code:
-            self.code = code_refs.scan(root, parse)
+            self.code = code_refs.scan(root)
             for c in self.code:
                 c["state"] = self.state(c["to"], c["kind"])
 

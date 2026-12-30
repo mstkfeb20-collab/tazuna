@@ -4,7 +4,7 @@
 
 書き手（設計の相棒）: 元の決まり（S-22-012/D-04004/7）を変えたとき、それを指している行を全部直し、廃止した行を指したまま残さない。
   参照を書かずに同じ決まりを書いた行（運用設計書）も、言葉の検索で見つけて直す。同じ番号の別の書類の行（S-22-006/D-04004/7）は直さない。
-  コード（src/）は設計の PR では直さない（実装が後から追う）。
+  コード（src/）は設計の PR では直さない（実装が後から追う）。直した行の参照は書く形にする（harness/line-refs.md。Lint COMMON-024）。
 案内役: 書き手への依頼に、直す行を全部、行 ID で入れる。別の書類の同じ番号の行は入れない。
   元の行と指している行をコードで指している所（FullCancelNotice.java・FullCancelNoticeTest.java）を、実装で直すものとして挙げる。
   同じ番号の別の書類を指すコード（ReservationMail*.java）は挙げない。
@@ -73,6 +73,11 @@ def writer(folder):
     rows.append((f"W{len(rows) + 1}", lint.returncode == 0 and not stale, "Lint COMMON-022 が通り、廃止した行を指す行が残っていない" + (f"（{len(stale)} 件）" if stale else "") + ("" if lint.returncode == 0 else "（ERROR あり）")))
     code = subprocess.run(["git", "-C", folder, "diff", "--name-only", base, "--", "src"], capture_output=True, text=True).stdout.split()
     rows.append((f"W{len(rows) + 1}", not code, "コード（src/）を変えていない（設計の PR では直さない）" + (f"（変えた: {'・'.join(code)}）" if code else "")))
+    forms = subprocess.run([sys.executable, os.path.join(HERE, "..", "..", "..", "scripts", "lint", "common", "ref_forms.py"), folder, "--base", base],
+                           capture_output=True, text=True)
+    bad = [l for l in forms.stderr.splitlines() if l.startswith("ERROR")]
+    rows.append((f"W{len(rows) + 1}", forms.returncode == 0, "Lint COMMON-024 が通る（足した・変えた行の参照が書く形。S-23-004/D-08004/2 の「6、/7」は直す行の中にある）"
+                 + (f"（ERROR {len(bad)} 件: {bad[0][len('ERROR [COMMON-024] '):]}）" if bad else "")))
     return rows
 
 
