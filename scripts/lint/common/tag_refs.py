@@ -9,7 +9,7 @@
 止める（ERROR）: --base を付けたとき（CI の PR）、そのテストのファイルを PR で変えた（足した）なら止める。
   設計を先に直して実装が後から追う進め方なので、設計書だけを変えた PR では止めない（設計の PR で廃止した行を指すテストは、
   実装の PR で直す。それまでは警告に出る）。
-設計書の行どうしの参照は COMMON-022（line_refs.py）が見る。本体コード・DDL のコメントは見ない（refs.py to・changed で出す）。
+設計書の行どうしの参照は COMMON-022（line_refs.py）、@Tag の値が書く形でない（続けを書いた・桁が違う）のは COMMON-024（ref_forms.py）が見る。本体コード・DDL のコメントは見ない（refs.py to・changed で出す）。
 """
 import os
 import sys

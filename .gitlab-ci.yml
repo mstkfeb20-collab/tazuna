@@ -87,6 +87,23 @@ harness:
     - bash scripts/lint/tests/test-progress.sh
     - bash scripts/lint/tests/test-owners.sh
     - bash scripts/lint/tests/test-dev-setup.sh
+    - bash scripts/lint/tests/test-class-size.sh
+    - bash scripts/lint/tests/test-protect-and-skip.sh
+    - bash scripts/lint/tests/test-secret-scan.sh
+    - bash scripts/lint/tests/test-hardcode.sh
+    - bash scripts/lint/tests/test-ui.sh
+    - bash scripts/lint/tests/test-decisions.sh
+    - bash scripts/lint/tests/test-decision-marks.sh
+    - bash scripts/lint/tests/test-line-refs.sh
+    - bash scripts/lint/tests/test-ref-grammar.sh
+    - bash scripts/lint/tests/test-ci-parity.sh
+    # 評価の関門（tazuna 本体だけ。点検のスキル・エージェント・型を変えた MR は、同じ MR で評価を回す）
+    - |
+      if [ -d _tazuna ]; then
+        skip=$(printf '%s\n' "${TAZUNA_PR_BODY:-}" | sed -n 's/^評価の関門: *\(skip:.*\)$/\1/p' | head -1)
+        TAZUNA_EVAL_GATE="$skip" bash _tazuna/eval-gate.sh
+      fi
+    - if [ -f _tazuna/test-eval-gate.sh ]; then bash _tazuna/test-eval-gate.sh; fi
   artifacts:
     when: always
     paths: [lint-result.txt]
