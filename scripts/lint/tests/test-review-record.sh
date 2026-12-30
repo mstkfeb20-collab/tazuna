@@ -142,5 +142,74 @@ TAZUNA_ROOT="$w" python3 "$PY" stamp >/dev/null
 grep -c '^# 差分の点検' "$w/docs/review/設計書の点検.tsv" | grep -q '^0$' && ok || ng "通常の stamp は古い範囲の行を消す"
 rm -rf "$w"
 
+# 直した: コミット（#55）。根拠の行がそのコミットで変わったかを確かめる。人が確かめた差分は stamp --confirmed-by で残す
+w=$(mktemp -d); mkdir -p "$w/docs/design" "$w/docs/review"
+python3 "$SNAP" "$w/docs/design/ID設計.md" "S-22-001|予約登録|"
+D="$w/docs/design/S-22-001_予約登録.md"; rec="$w/docs/review/設計書の点検.tsv"; tech="$w/docs/review/技術の点検.tsv"
+printf '# S-22-001 処理設計書：予約登録\n\n## D-03002 相関チェック\n\n- [1] 大人人数と子供人数の合計が1人以上であること\n\n## D-03003 単項目チェック\n\n- [1] 大人人数は数字であること\n\n## D-03004 上限チェック\n\n- [1] 上限を超えたら受け付けない\n' > "$D"
+printf '種別\t根拠の行ID\t指摘\t扱い\n' > "$tech"
+printf '種別\t根拠の行ID\t指摘\t扱い\n食い違い\tS-22-001/D-03002/1\t人数の下限が画面と違う\t\n未定義\tS-22-001/D-03004/1\t上限の人数がない\t\n' > "$rec"
+g() { git -C "$w" -c user.email=t@t -c user.name=t "$@"; }
+st >/dev/null 2>&1
+g init -q -b main && g add -A && g commit -qm base && g checkout -q -b fix
+c() { out=$(cd "$w" && env TAZUNA_ROOT="$w" TAZUNA_IS_PR=1 DESIGN_BASE_REF=main "$@" python3 "$PY" check 2>&1); rc=$?; }
+want() { if { [ "$1" = ok ] && [ $rc -eq 0 ]; } || { [ "$1" = ng ] && [ $rc -ne 0 ]; }; then ok; else ng "$2（rc=$rc）: $out"; fi; }
+sed -i 's/大人人数は数字/大人人数は半角数字/' "$D"; g commit -qam other; other=$(g rev-parse --short HEAD)
+sed -i 's/1人以上であること/2人以上であること/' "$D"; g commit -qam fix1; fix1=$(g rev-parse --short HEAD)
+printf -- '- [2] 合計は9人以下であること\n' >> "$D"; g commit -qam fix2; fix2=$(g rev-parse --short HEAD)
+# 差分の点検: 点検役が直ったと確かめた行に「直した」を書き、stamp --diff で記録を付ける（前の記録の古さも消える）
+c; want ng "直した後、記録を付け直すまでは古い記録として止める"
+sed -i "s/画面と違う\t$/画面と違う\t直した: $fix1/; s/人数がない\t$/人数がない\t直した: $fix2/" "$rec"
+(cd "$w" && TAZUNA_ROOT="$w" python3 "$PY" stamp --diff main >/dev/null 2>&1 && TAZUNA_ROOT="$w" python3 "$PY" stamp --kind 技術 --diff main >/dev/null 2>&1)
+c; want ok "直した行のコミットで根拠の行が変わっていれば閉じる（同じ見出しに足した行も）"
+sed -i "s/直した: $fix1/直した: $other/" "$rec"
+c; want ng "直したコミットで根拠の行が変わっていなければ止める"
+echo "$out" | grep -q "確かめられません: 根拠の行（S-22-001/D-03002/1）は .* で変わっていません" && ok || ng "変わっていないことを伝える: $out"
+sed -i "s/直した: $other/直した: 0123abc/" "$rec"
+c; want ng "見つからないコミットの直したは止める"
+sed -i "s/直した: 0123abc/直した: $fix1（確かめ: Masato）/" "$rec"
+c; want ng "確かめた人に日付がなければ止める"
+sed -i "s/直した: $fix1（確かめ: Masato）/直した: $fix1（確かめ: Masato 2026-12-28）/" "$rec"
+c; want ok "確かめた人と日付があれば通す"
+printf '質問\tS-22-001/D-03002/1\t団体の上限は何人か\t直した: %s\n' "$fix1" >> "$rec"
+c; want ng "質問は直したでは閉じない（issue で追う）"
+sed -i '$d' "$rec"
+g add -A; g commit -qm 'record'
+# 人が確かめた差分: 点検役の代わりに人が差分を読んだ。範囲・人・日付を決まった形で残し、その後の変更はまた止める
+sed -i 's/9人以下/8人以下/' "$D"; g commit -qam fix3; fix3=$(g rev-parse --short HEAD)
+c; want ng "記録の後に設計書を直せば止める"
+out=$(cd "$w" && TAZUNA_ROOT="$w" python3 "$PY" stamp --range "$fix1..HEAD" 2>&1); rc=$?
+[ $rc -ne 0 ] && ok || ng "--range は --confirmed-by と一緒でなければ使えない（rc=$rc）: $out"
+out=$(cd "$w" && TAZUNA_ROOT="$w" python3 "$PY" stamp --confirmed-by Masato --range "$fix3..HEAD" 2>&1); rc=$?
+[ $rc -ne 0 ] && echo "$out" | grep -q '前の点検の記録（指紋 .*）と違います' && ok || ng "前の点検から範囲の始めまでに確かめていない変更があれば付けない（rc=$rc）: $out"
+sed -i 's/8人以下/7人以下/' "$D"
+out=$(cd "$w" && TAZUNA_ROOT="$w" python3 "$PY" stamp --confirmed-by Masato 2>&1); rc=$?
+[ $rc -ne 0 ] && echo "$out" | grep -q 'の後に設計書が変わっています' && ok || ng "範囲の後の変更（コミット前も）があれば付けない（rc=$rc）: $out"
+sed -i 's/7人以下/8人以下/' "$D"
+for k in 整合 技術; do (cd "$w" && TAZUNA_ROOT="$w" python3 "$PY" stamp --kind $k --confirmed-by Masato >/dev/null) || ng "stamp --confirmed-by（$k）"; done
+grep -q "^# 人が確かめた差分: [0-9a-f]\{7\}\.\.$fix3（確かめ: Masato [0-9-]\{10\}。変えた行 1: S-22-001/D-03004/2）$" "$rec" && ok || ng "人が確かめた差分の行を残す: $(head -3 "$rec")"
+c; want ok "人が確かめた差分で記録を付ければ通す"
+g commit -qam 'confirmed'
+sed -i 's/^# 人が確かめた差分: \([0-9a-f]*\)\.\./# 人が確かめた差分: \1 から /' "$rec"
+c; want ng "人が確かめた差分の行を手で崩せば止める"
+g checkout -q -- "$rec"
+sed -i 's/8人以下/6人以下/' "$D"
+c; want ng "人が確かめた差分の後に設計書が変われば、また止める"
+echo "$out" | grep -q '点検の後に設計書が変わっています' && ok || ng "古いことを伝える: $out"
+g checkout -q -- "$D"
+(cd "$w" && TAZUNA_ROOT="$w" python3 "$PY" stamp >/dev/null 2>&1)
+grep -q '^# 人が確かめた差分' "$rec" && ng "通常の stamp は人が確かめた差分の行を消す" || ok
+g checkout -q -- "$rec"
+# 以前の書き方（自由なコメントの「人の確かめ」・直したのに「受け入れる」）も通す。PR で足したときは新しい書き方を勧める
+sed -i '3a # 人の確かめ: e7f0ee6〜88f9760 の差分は、点検し直しの代わりに Masato が確かめた（2026-12-28）' "$rec"
+sed -i "s/直した: $fix1（確かめ: Masato 2026-12-28）/受け入れる: $fix1 で直し、Masato が差分を確かめた（Masato 2026-12-28）/" "$rec"
+c; want ok "以前の書き方の記録も通す"
+echo "$out" | grep -q '受け入れる」と書いています' && echo "$out" | grep -q 'stamp --confirmed-by 名前' && ok || ng "以前の書き方に新しい書き方を勧める: $out"
+g commit -qam old; g branch -f main HEAD
+c; want ok "向き先にある以前の書き方の記録も通す"
+echo "$out" | grep -q 'WARN' && ng "向き先にある以前の書き方は警告しない: $out" || ok
+c TAZUNA_PR_DRAFT=1 DESIGN_BASE_REF=; [ $rc -eq 0 ] && ok || ng "手元（比べる元なし）でも以前の書き方を通す: $out"
+rm -rf "$w"
+
 echo "review-record: ${pass} 件成功 / ${fail} 件失敗"
 [ "$fail" -eq 0 ]
