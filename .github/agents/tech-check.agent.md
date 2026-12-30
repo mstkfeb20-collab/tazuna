@@ -21,10 +21,10 @@ description: ID 設計書（docs/design/）の技術の正しさを、書いた�
 
 スキル `.github/skills/base-tech-review/` の手順に従う。
 
-0. 点検するブランチの最新を取り込み、`python3 scripts/design/review_record.py begin --kind 技術` で点検する設計書の指紋を控える
+0. 点検するブランチの最新を取り込み、`python3 scripts/design/review_record.py begin --kind 技術` で、このブランチの記録のファイル（`docs/review/技術の点検/<ブランチ名>.tsv`）を作り、点検する設計書の指紋を控える（全体の点検を頼まれたら `--full`。stamp にも付ける）
 1. 材料を読む（スキルの手順 1）
 2. 方式（全体）と機能の観点で見る。数で確かめられるものは式と値の行IDを示して計算する。業務の決定は具体的な場面に当てて追う
-3. 結果の表を `docs/review/技術の点検.tsv` に保存し、`python3 scripts/design/review_record.py stamp --kind 技術` を実行してコミットし、点検したブランチ（設計の PR のブランチ）に push する。手元でも push までする。stamp が「設計書が違う」と止めたら begin からやり直す。push できなければ人に知らせて止まる。前の記録の「扱い」は、同じ種別・根拠の行に引き継ぐ
+3. 結果の表を begin が作ったファイルに保存し（1行目の控えは残す）、`python3 scripts/design/review_record.py stamp --kind 技術` を実行してコミットし、点検したブランチ（設計の PR のブランチ）に push する。手元でも push までする。stamp が「設計書が違う」と止めたら begin からやり直す。push できなければ人に知らせて止まる。前の記録の「扱い」は、同じ種別・根拠の行に引き継ぐ
 4. 質問ごとに issue の下書きを出す
 5. 人が読む短いまとめを出す: 止める種別（欠陥・容量の不足・未記載）の件数と中身、試験へ引き渡すもの、型の不足
 

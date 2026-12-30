@@ -169,7 +169,8 @@ def bug_todos(issue, num, body, assigned, pr, fixing=""):
 # ---- ローカル ----
 
 def review_todos(prs):
-    """設計書の点検の記録（整合: docs/review/設計書の点検.tsv、技術: docs/review/技術の点検.tsv）から、
+    """設計書の点検の記録（整合: docs/review/設計書の点検/<ブランチ名>.tsv、技術: docs/review/技術の点検/<ブランチ名>.tsv。
+    全体・過去・前の形の記録の閉じていない行も数える）から、
     人のレビューの前に片付けることを出す。prs: 開いている PR（--local では None。このときは手元の記録だけを見る）"""
     sys.path.insert(0, os.path.join(HERE, "..", "design"))
     import review_record  # noqa: E402
@@ -251,28 +252,41 @@ def review_todos(prs):
                         "どれも実装の話なら、その見出しを型で技術に寄せる候補として harness/rule-log.md に書く"))
     has_design = bool(catalog.design_files(DESIGN))
     if prs is None:
-        now = review_record.fingerprint(DESIGN) if has_design else None
+        branch = review_record.current_branch(ROOT)
+        base = review_record.default_base(ROOT)
+        touched = review_record.changed_records(ROOT, base)
         seen = False
         for kind, k in review_record.KINDS.items():
             opt = " --kind 技術" if kind == "技術" else ""
-            fp_, rows = review_record.read_record(os.path.join(ROOT, k["record"]))
-            if fp_ is None:
+            rec, exists = review_record.own_record(ROOT, kind, branch, base, touched)
+            where = rec or f"{k['dir']}/<ブランチ名>.tsv"
+            st = review_record.read_record(os.path.join(ROOT, rec))[0] if exists else None
+            if st is None:
                 if seen and has_design:  # 整合の点検はしたが、技術の点検がまだ
                     out.append(Todo(49, "書き手", f"{k['name']}をして記録を付ける",
                                     "処理・データの持ち方・方式が業務の決定を満たし、本番で動き続けるかを、書き手とは別の目で確かめます",
                                     f"点検役 {k['agent']} に頼む: {ask_checker(k['agent'])}。"
-                                    f"点検役が結果を {k['record']} に保存して python3 scripts/design/review_record.py stamp{opt} し、コミットする"))
-                continue
-            seen = True
-            if has_design and fp_ != now:
-                out.append(Todo(49, "書き手", "設計書を点検し直す" + ("（技術）" if kind == "技術" else ""),
-                                f"{k['name']}の記録の後に設計書が変わっています。記録は点検したときの設計書に対するものです",
-                                f"点検役 {k['agent']}（スキル {k['skill']}）で点検し直し、記録（{k['record']}）を書き直して "
-                                f"python3 scripts/design/review_record.py stamp{opt}。頼み方: {ask_checker(k['agent'])}\n"
-                                "点検し直しは1回まで。2回目でも残る指摘は直しに戻らず、根本の原因で束ねて人に返す（harness/how-to-develop.md の「点検の指摘を直す」）"))
-            left = review_record.open_rows(rows, k["blocking"])
+                                    f"点検役が begin{opt} で {where} を作って結果を保存し、python3 scripts/design/review_record.py stamp{opt} して、コミットする"))
+            else:
+                seen = True
+                if has_design and not review_record.fresh(ROOT, DESIGN, st, base):
+                    out.append(Todo(49, "書き手", "設計書を点検し直す" + ("（技術）" if kind == "技術" else ""),
+                                    f"{k['name']}の記録（{rec}）の後に設計書が変わっています"
+                                    + ("（この PR の変えた行か、その影響の範囲の行。main を取り込んで範囲の行が変わったときも）"
+                                       if st["form"] == "range" else "。記録は点検したときの設計書に対するものです"),
+                                    f"点検役 {k['agent']}（スキル {k['skill']}）で点検し直し、記録（{rec}）を書き直して "
+                                    f"python3 scripts/design/review_record.py stamp{opt}。頼み方: {ask_checker(k['agent'])}\n"
+                                    "点検し直しは1回まで。2回目でも残る指摘は直しに戻らず、根本の原因で束ねて人に返す（harness/how-to-develop.md の「点検の指摘を直す」）"))
+            left = review_record.open_rows(review_record.all_rows(ROOT, kind), k["blocking"])
             if left:
                 todo("", left, k)
+        legacy = [k["legacy"] for k in review_record.KINDS.values() if os.path.isfile(os.path.join(ROOT, k["legacy"]))]
+        if legacy:
+            out.append(Todo(70, "案件リーダー", "点検の記録を PR ごとの置き場所に移す",
+                            f"{'・'.join(legacy)} は前の形（1つのファイル）の記録です。複数人で並行して設計すると、記録のファイルがぶつかります"
+                            "（今のままでも読みます）",
+                            "python3 scripts/design/review_record.py migrate で docs/review/<種類>/過去.tsv に移し、その変更だけの PR を出す。"
+                            "以後の点検は docs/review/<種類>/<ブランチ名>.tsv に付く（harness/how-to-develop.md の「点検の記録」）"))
         return out, blocked
     for p in prs:
         files = p.get("files") or []
@@ -281,12 +295,15 @@ def review_todos(prs):
             continue
         ref = p["ref"]
         for kind, k in review_record.KINDS.items():
-            rec, opt = k["record"], " --kind 技術" if kind == "技術" else ""
-            if rec not in files:
+            opt = " --kind 技術" if kind == "技術" else ""
+            own = review_record.own_path(kind, p["branch"]) if p.get("branch") else f"{k['dir']}/<ブランチ名>.tsv"
+            full = [f for f in files if review_record.is_full(f or "") and f.endswith(f"_{k['name']}.tsv")]
+            rec = next((f for f in [own, k["legacy"]] + full if f in files), None)  # LEGACY: 前の形のファイル
+            if rec is None:
                 blocked.add(ref)
                 out.append(Todo(19, "書き手", f"{ref}: " + ("設計書を点検して記録を付ける" if kind == "整合" else "技術の点検をして記録を付ける"),
-                                f"設計書を変えた PR に、{k['name']}の記録がありません。点検が済んでいることが、人のレビューを始める条件です",
-                                f"点検役 {k['agent']}（スキル {k['skill']}）で点検し、結果を {rec} に保存して "
+                                f"設計書を変えた PR に、{k['name']}の記録（{own}）がありません。点検が済んでいることが、人のレビューを始める条件です",
+                                f"点検役 {k['agent']}（スキル {k['skill']}）で点検し、begin{opt} で {own} を作って結果を保存し、"
                                 f"python3 scripts/design/review_record.py stamp{opt}。記録を PR にコミットする\n"
                                 f"頼み方: {ask_checker(k['agent'], p.get('branch', ''))}"))
                 continue
@@ -340,10 +357,27 @@ def deferred_to_exit():
     sys.path.insert(0, os.path.join(HERE, "..", "design"))
     import review_record  # noqa: E402
     out = set()
-    for k in review_record.KINDS.values():
-        _, rows = review_record.read_record(os.path.join(ROOT, k["record"]))
-        out |= {n for n, g, _ in review_record.deferred(rows) if g == "設計工程の出口"}
+    for kind in review_record.KINDS:
+        out |= {n for n, g, _ in review_record.deferred(review_record.all_rows(ROOT, kind)) if g == "設計工程の出口"}
     return sorted(out)
+
+
+def full_review_note():
+    """設計工程の出口の前の、全体の点検（docs/review/全体/）の様子。整合と技術の、いちばん新しい記録が今の設計書に対するものか"""
+    sys.path.insert(0, os.path.join(HERE, "..", "design"))
+    import review_record  # noqa: E402
+    if not catalog.design_files(DESIGN):
+        return ""
+    left = []
+    for kind, k in review_record.KINDS.items():
+        got = review_record.full_records(ROOT, kind)
+        st = review_record.read_record(os.path.join(ROOT, got[-1]))[0] if got else None
+        if not st or not review_record.fresh(ROOT, DESIGN, st):
+            left.append(f"{k['name']}（{'記録なし' if not got else got[-1] + ' の後に設計書が変わった'}）")
+    if not left:
+        return ""
+    return ("出口の前に、全体の点検を回す: " + "・".join(left) + "。PR ごとの差分の点検では、別々の PR の組み合わせの食い違いが漏れるため、"
+            "点検役に `review_record.py begin --full`（技術は `--full --kind 技術`）で全体を点検させ、docs/review/全体/ の記録を PR で入れる。")
 
 
 def gate_todos(gate, exit_, states, stale, deferred=(), loose=0):
@@ -367,7 +401,7 @@ def gate_todos(gate, exit_, states, stale, deferred=(), loose=0):
                      "すべて閉じる。" + later + "全部そろうと「設計工程の出口を判定して記録する」に変わる")], True
     return [Todo(79, "案件リーダー", "設計工程の出口を判定して記録する",
                  "書類はすべて完了し、転記も済んでいます。" + why,
-                 later + "harness/quality.md の「設計工程の出口」の条件（業務の決定の issue と、点検で「後で決める（設計工程の出口）」にした issue がすべて閉じている・止める種別の点検結果（整合・技術）がない・"
+                 full_review_note() + later + "harness/quality.md の「設計工程の出口」の条件（業務の決定の issue と、点検で「後で決める（設計工程の出口）」にした issue がすべて閉じている・止める種別の点検結果（整合・技術）がない・"
                  "転記の PR を確かめた・人のレビュー指摘密度・業務の担当者の承認）を確かめ、"
                  f"{GATE_FILE} の「出口:」に日付と承認した人を書いて PR を出す。マージすると実装の issue を案内する")], True
 

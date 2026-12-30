@@ -31,6 +31,7 @@ jobs:
           TAZUNA_IS_PR: ${{ github.event_name == 'pull_request' && '1' || '' }}
           TAZUNA_PR_DRAFT: ${{ github.event.pull_request.draft && '1' || '' }}
           DESIGN_BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
+          TAZUNA_BRANCH: ${{ github.head_ref }}   # 点検の記録のファイル名（docs/review/<種類>/<ブランチ名>.tsv）。PR の CI は名前のないマージのコミットで動くため
         run: |
           # PR の本文は、起動した時点のものではなく今のものを読む（承認待ちの後に流したとき、エージェントが本文を書き換えた後など）
           if [ -n "$PR_NUMBER" ]; then

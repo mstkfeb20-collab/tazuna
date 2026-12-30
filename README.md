@@ -205,7 +205,7 @@ mvn -B verify
 
 ### 5. GitHub の設定
 要る変数・ツールの一覧は「[必要な環境と設定](#必要な環境と設定)」。
-- main ブランチを保護し、CI（`verify`）の成功と CODEOWNERS のレビューを必須にする。
+- main ブランチを保護し、CI（`verify`）の成功と CODEOWNERS のレビューを必須にする。「Require branches to be up to date before merging」も有効にする。
 - ラベル「不具合」を作る（issue のテンプレート「不具合」が付ける。案内役はこのラベルか、タイトルの【不具合】で見分ける）。
 - hooks は既定ブランチにある設定だけが Copilot cloud agent に読み込まれる。
 
@@ -218,7 +218,7 @@ tazuna は GitLab でもそのまま使える。CI は `.gitlab-ci.yml`、MR の
 | --- | --- |
 | CI/CD の変数 | `TAZUNA_GITLAB_TOKEN`（プロジェクトのアクセストークン。ロール Reporter 以上・スコープ api・マスクする）。MR の説明の読み取りと、レポートの書き込みに使う。日次レポートの対象を変えるなら `TAZUNA_REPORT_BRANCHES` |
 | 日次レポート | Build → Pipeline schedules に平日の朝の予定を作り、変数 `TAZUNA_DAILY_REPORT=1` を付ける |
-| ブランチの保護 | main（と develop）を保護し、Merge requests の「Pipelines must succeed」を有効にする |
+| ブランチの保護 | main（と develop）を保護し、Merge requests の「Pipelines must succeed」を有効にする。マージの方法は「Merge commit with semi-linear history」か「Fast-forward merge」にし、マージ前の自動のリベースは使わない（リベース → パイプライン → マージの順。`harness/how-to-develop.md` の「複数人で並行して設計するとき」） |
 | ラベル | 「不具合」を作る（issue のテンプレート「不具合」が付ける） |
 | 承認者 | `.github/CODEOWNERS` を `.gitlab/CODEOWNERS` に移し、`@your-org/...` を GitLab のグループに置き換える（必須の承認にするには Premium 以上の「Code Owner approval」） |
 | Runner | Docker で動く Runner が要る。社内のレジストリを使うなら、`.gitlab-ci.yml` の `python:3.12`・`maven:3.9-eclipse-temurin-17` を差し替える |
@@ -248,7 +248,7 @@ GitHub との違い: MR の説明を直してもパイプラインは動き直�
 | リポジトリの変数（Actions → Variables） | `TAZUNA_REPORT_BRANCHES` | 日次レポートの対象のブランチ（空白区切り） | `develop` |
 | ラベル | `不具合` | issue のテンプレート「不具合」が付け、案内役が見分ける | — |
 | ラベル | `業務の決定` | 設計書の点検の質問から作る issue に付ける | — |
-| ブランチの保護 | main（と develop） | CI（`verify`）の成功と CODEOWNERS のレビューを必須にする | — |
+| ブランチの保護 | main（と develop） | CI（`verify`）の成功と CODEOWNERS のレビューを必須にする。「Require branches to be up to date before merging」も有効にする（並行した設計の PR を、取り込んだ後の中身で確かめる。`harness/how-to-develop.md` の「複数人で並行して設計するとき」） | — |
 | Actions の設定（Settings → Actions → General） | Allow GitHub Actions to create and approve pull requests | 設計書の変更がマージされたら、転記のワークフローが転記の PR を出す | オフ（オンにする） |
 | シークレット（任意） | `TAZUNA_BOT_TOKEN` | GitHub App のトークンか、contents・pull-requests に書ける fine-grained トークン。ないと、標準の権限で作った転記の PR の CI が動かない（閉じて開き直すと動く） | なし |
 
