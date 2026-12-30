@@ -20,7 +20,7 @@ tazuna 本体専用（案件では `_tazuna/` ごと削除する）。わざと�
 
 ## 試し方（答えを見せない）
 
-`design/` などの入力とスキル、`scripts/design/` の catalog.py・review_pack.py と、それが読む business_net.py・gaps.py、逆引きの refs.py とそれが読む decisions.py だけを別のフォルダに写し（review_pack.py には `--design design` を付ける）、答え（expected.csv・decoys.csv）を見られないエージェントにスキルどおりにレビューさせる。結果の TSV を `score.py` で採点する。スキルの例に、この評価セットの欠陥を書かない（書くと測れなくなる）。
+`design/` などの入力とスキル、`scripts/design/` の catalog.py・review_pack.py と、それが読む business_net.py・gaps.py、逆引きの refs.py とそれが読む decisions.py・code_refs.py だけを別のフォルダに写し（review_pack.py には `--design design` を付ける）、答え（expected.csv・decoys.csv）を見られないエージェントにスキルどおりにレビューさせる。結果の TSV を `score.py` で採点する。スキルの例に、この評価セットの欠陥を書かない（書くと測れなくなる）。
 
 ## 結果
 

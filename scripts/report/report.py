@@ -29,6 +29,7 @@ ROOT = os.environ.get("TAZUNA_ROOT") or subprocess.run(
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "design"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import catalog  # noqa: E402
+import code_refs  # noqa: E402  @Tag の読み方（refs.py・Lint COMMON-023 と共通）
 
 LID = r"S-\d{2}-\d{3}/D-\d{5}/\d+"
 LID_RE = re.compile(LID)
@@ -183,7 +184,6 @@ def quality(folder):
     return out
 
 
-TAG_RE = re.compile(r'@Tag\("(S-\d{2}-\d{3}/D-\d{5}/\d+)"\)')
 METHOD_RE = re.compile(r"\bvoid\s+\w+\s*\(")
 
 
@@ -210,7 +210,7 @@ def rewritten_design_tests(base):
                 i -= 1
             j = i - 1
             while j >= 0 and lines[j].strip().startswith("@"):  # そのメソッドの注釈
-                ids.update(TAG_RE.findall(lines[j]))
+                ids.update(code_refs.tag_ids(lines[j]))
                 j -= 1
         if ids:
             out.append((path, sorted(ids)))
