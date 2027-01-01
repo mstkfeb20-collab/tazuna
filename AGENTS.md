@@ -14,7 +14,7 @@
 
 ## コマンド
 - 作業環境を揃える（作業の最初に1回）: `bash scripts/dev/setup.sh`。JDK（pom.xml の版）・Maven・openpyxl・Maven の依存を揃える。pip install や JDK・Maven の入れ直しを個別にしない。揃わなければ、足りないものを PR に書いて止まる
-- Lint: `scripts/lint/run-all.sh`
+- Lint: `scripts/lint/run-all.sh`（作業のブランチでは origin/main を比べる元にして、CI の PR と同じ判定で流れる。エラーが0になるまで直してから終える）
 - ビルドとテスト: `mvn -B verify`
 - ID 設計（人か設計エージェントが実行する）: `python3 scripts/design/id_design.py list|scaffold|progress|export`。転記（設計書の変更がマージされると CI が実行し PR を出す。動かないときは人が実行する）: `python3 scripts/design/transcribe.py`
 

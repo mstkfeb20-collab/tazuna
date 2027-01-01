@@ -113,6 +113,8 @@ jobs:
         run: bash scripts/lint/tests/test-rule-log.sh
       - name: main の失敗の issue の自己テスト
         run: bash scripts/lint/tests/test-main-failure.sh
+      - name: run-all の比べる元の自己テスト
+        run: bash scripts/lint/tests/test-run-all-base.sh
       - name: CI の自己テストが GitHub と GitLab でそろっているかの自己テスト
         run: bash scripts/lint/tests/test-ci-parity.sh
 
