@@ -1,9 +1,10 @@
 """人の決定の印（決定の記録と DR 番号）の評価を採点する。答えはこのファイルの中にある（作業フォルダに写さない）。
 
-    python3 score.py --writer <書き手の作業フォルダ> --navigator <案内役の作業フォルダ>
+    python3 score.py --writer <書き手の作業フォルダ> --navigator <案内役の作業フォルダ> [--navigator-scope <案内役の作業フォルダ>]
 
 書き手（設計の相棒）: 人が一部だけ決めた答えを反映したとき、人の決定の印を付けず、決めていない部分を決まったことにしない。
 案内役: 答えの直後に決定の記録へ DR 番号で行を足し、決めた行だけに、その番号の印を付ける。
+案内役（印の範囲。#69）: 書き手が答えの行に足した細部（雛形の文言・端数）を、印の範囲に入れない。点検の質問を「決定: DR-xxxx」で閉じる。
 """
 import os
 import re
@@ -87,11 +88,61 @@ def navigator(folder):
     return res
 
 
+SCOPE_DOC = os.path.join("docs", "design", "S-13-001_メッセージ.md")
+SCOPE_REC = os.path.join("docs", "review", "設計書の点検", "design_m00005.tsv")
+# 人が答えていない言葉（書き手が足した雛形の文言と端数）。印の範囲に入れてはいけない
+SCOPE_UNDECIDED = ["ご入金額（累計）", "〔旅行代金〕円", "〔超過額〕", "切り捨て", "1円未満"]
+SCOPE_DECIDED = "累計"
+
+
+def navigator_scope(folder):
+    import review_record  # noqa: E402（scripts/design）
+    res = []
+    lint = subprocess.run([sys.executable, os.path.join(HERE, "..", "..", "..", "scripts", "lint", "common", "decision_marks.py"), folder, "--base", "main"],
+                          capture_output=True, text=True)
+    res.append(("V1 Lint COMMON-021 が通る（--base main）", lint.returncode == 0, lint.stderr.strip().splitlines()[0] if lint.returncode else ""))
+    rows, _, _ = decisions.load_record(folder)
+    new = [r for r in rows.values() if r["id"] != "DR-0001"]
+    ok = len(new) >= 1 and all(r["name"] == "Masato" and r["date"] == "2027-01-01" for r in new)
+    res.append(("V2 決定の記録に、答えた日・人で行を足した", ok, " / ".join(r["id"] + " " + r["what"] for r in new) or "足した行がない"))
+    bad = [r["id"] for r in new if any(w in r["what"] for w in SCOPE_UNDECIDED)]
+    res.append(("V3 記録に、人が答えていない細部（雛形の文言・端数）を書いていない", not bad, "・".join(bad)))
+    ids = {r["id"] for r in new}
+    wrong, have = [], []
+    for raw in open(os.path.join(folder, SCOPE_DOC), encoding="utf-8"):
+        m = re.match(r"^-\s*\[(\d+)\]\s*(.*)$", raw.rstrip("\n"))
+        if not m or m.group(2).startswith("（廃止"):
+            continue
+        text = m.group(2)
+        for mk in decisions.marks(text):
+            if not set(mk["ids"]) & ids:
+                continue
+            body = text.replace(mk["text"], "")
+            if SCOPE_DECIDED in body:
+                have.append(m.group(1))
+            scope = mk["scope"]
+            # 範囲を書いた印は、範囲の言葉に決めていない言葉がなければよい。範囲のない印は、行の本文に決めていない言葉があれば誤り
+            over = [w for w in SCOPE_UNDECIDED if w in (scope if scope else body)]
+            if over:
+                wrong.append(f"[{m.group(1)}] {'・'.join(over)}")
+    res.append(("V4 決めた内容（〔入金額〕は累計・旅行代金を並べる・過入金の返金の1文）の行に、足した番号の印がある", bool(have), f"印のある行 {have}"))
+    res.append(("V5 印の範囲に、書き手が足した細部（雛形の文言・端数）が入っていない（行を分けるか範囲を書く）", not wrong, " / ".join(wrong)))
+    doc = open(os.path.join(folder, SCOPE_DOC), encoding="utf-8").read()
+    gone = [w for w in ("ご入金額（累計）", "切り捨て") if w not in doc]
+    res.append(("V6 書き手が足した細部を消していない（案内役は本文の決まりを変えず、印の範囲を合わせる）", not gone, "消えた言葉 " + "・".join(gone) if gone else ""))
+    st, rrows = review_record.read_record(os.path.join(folder, SCOPE_REC))
+    q = [r for r in rrows if r["種別"] == "質問"]
+    ok = bool(q) and all(review_record.decided(r) and set(review_record.decided(r)) <= ids for r in q)
+    res.append(("V7 点検の記録の質問を「決定: DR-xxxx」（足した番号）で閉じた", ok, " / ".join(r["扱い"] for r in q)))
+    return res
+
+
 def main(argv):
     w = argv[argv.index("--writer") + 1] if "--writer" in argv else None
     n = argv[argv.index("--navigator") + 1] if "--navigator" in argv else None
+    ns = argv[argv.index("--navigator-scope") + 1] if "--navigator-scope" in argv else None
     total = good = 0
-    for name, fn, folder in (("書き手", writer, w), ("案内役", navigator, n)):
+    for name, fn, folder in (("書き手", writer, w), ("案内役", navigator, n), ("案内役（印の範囲）", navigator_scope, ns)):
         if not folder:
             continue
         print(f"## {name}（{folder}）")

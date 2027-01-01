@@ -182,7 +182,9 @@ def review_todos(prs):
         parts = ([f"質問 {q} 件を issue にする"] if q else []) + ([f"止める種別 {b} 件を直すか理由を書く"] if b else [])
         how = []
         if q:
-            how.append(f"質問の行ごとに、スキル {k['skill']} の下書きで issue（ラベル「業務の決定」）を作り、記録の「扱い」の列に issue: #番号 と書く")
+            how.append("質問の行ごとに、人に答えてもらう。答えたら決定の記録（docs/design/decisions.md）に行を足し、記録の「扱い」の列に"
+                       f" 決定: DR-xxxx と書く。すぐ決まらなければ、スキル {k['skill']} の下書きで issue（ラベル「業務の決定」）を作り、"
+                       "「扱い」の列に issue: #番号 と書く")
         if b:
             wrong = sum(1 for r in rows if r["種別"] != "質問" and "影響: 実装が誤る" in r["指摘"])
             how.append(f"止める種別（{'・'.join(k['blocking'])}）は、根本の原因で束ねて共通の書類で一度に直し、点検し直す（1回まで）か、"
