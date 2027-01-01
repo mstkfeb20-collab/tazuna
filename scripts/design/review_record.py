@@ -53,13 +53,19 @@
                                                      （前に記録を変えたコミットからそのコミットまでに）変わったかを機械で確かめ、変わっていなければ止める
     「後で決める」は、関門までに issue を閉じる。設計工程の出口の関門は案内役が出口の判定で数える
     ほかの記録（ほかの PR・全体・過去）に閉じていない行があれば、警告で数を出す（止めるのはその記録の PR で済んでいる）
-  - 質問の行は、「扱い」に「issue: #番号」がある（業務の決定は issue で追う）
+  - 質問の行は、「扱い」に次のどれかがある（業務の決定は、人が答えた記録か issue で追う）
+      issue: #番号                                  … すぐには決まらない。issue で追う
+      決定: DR-0003（いくつかなら 決定: DR-0003・DR-0004） … 人が答え、案内役が決定の記録（docs/design/decisions.md）に書いた
+                                                     check は、その番号が決定の記録にあり、行の形が正しく、日付が点検を始めた日
+                                                     （# 点検を始めた日・全体の記録のファイル名の日付・記録を足したコミットの日の、いちばん前）
+                                                     より前でないかを確かめ、違えば止める。点検を始めた日が分からない記録では、あるかだけを見る
   - 業務承認が要の見出しに「（案）」の行が残っていない（AI が仮に置いた業務の判断を、人が確かめて「（案）」を外してある）
     ただし、PR の本文に「設計の段階: 土台」の行がある PR（複数人で分担する前に、全体のドラフトを土台として入れる PR）では、
     （案）は警告にする（（案）は転記されても未決になり、実装されない）。点検の記録の確認はそのまま
 
 記録の形（TSV。# の行は begin と stamp が書く）:
   # 点検した範囲の指紋: <指紋>（比べる元 <元>。変えた行 n・範囲 m 行）  … PR ごとの記録
+  # 点検を始めた日: YYYY-MM-DD                                       … begin が書き、stamp が残す（質問を閉じた決定の日と比べる）
   # 点検した設計書の指紋: <指紋>                                     … 全体・過去・前の形（変えた行がないときの PR ごとの記録も）
   # 差分の点検: <比べる元>..HEAD（変えた行 …）                      … stamp --diff のとき
   # 人が確かめた差分: <A>..<B>（確かめ: 名前 YYYY-MM-DD。変えた行 …）  … stamp --confirmed-by のとき
@@ -99,6 +105,8 @@ BEGIN = "# 点検を始めた設計書の指紋: "
 BEGIN_RANGE = "# 点検を始めた範囲の指紋: "
 DIFF = "# 差分の点検: "
 CONFIRMED = "# 人が確かめた差分: "
+BEGAN_DAY = "# 点検を始めた日: "  # begin が書く（stamp は残す）。質問を「決定: DR-xxxx」で閉じたときに、決定の日と比べる
+DECIDE_RE = re.compile(r"^決定[:：]\s*(DR-\d{4}(?:\s*[・、,]\s*DR-\d{4})*)(?!\d)")
 CONFIRMED_RE = re.compile(r"^# 人が確かめた差分: ([0-9a-f]{7,40})\.\.([0-9a-f]{7,40})（確かめ[:：]\s*(\S+)\s+(\d{4}-\d{2}-\d{2})")
 FIXED_RE = re.compile(r"^直した[:：]\s*([0-9a-f]{7,40})(?![0-9a-z])(.*)$")
 WHO_RE = re.compile(r"（確かめ[:：]\s*\S+\s+\d{4}-\d{2}-\d{2}）")
@@ -434,11 +442,18 @@ def deferred(rows):
     return out
 
 
+def decided(r):
+    """質問の行を閉じた決定の記録の番号（「決定: DR-0003・DR-0004」）。なければ []"""
+    m = DECIDE_RE.match(r["扱い"])
+    return re.findall(r"DR-\d{4}", m.group(1)) if m else []
+
+
 def open_rows(rows, blocking=BLOCKING):
-    """人のレビューを始める前に片付ける行: 止める種別で閉じる扱いがないもの、質問で issue がないもの（案内役も使う）"""
+    """人のレビューを始める前に片付ける行: 止める種別で閉じる扱いがないもの、質問で issue も決定の記録の番号もないもの（案内役も使う）。
+    決定の記録の番号が本当にあるかは check が確かめる（decision_problems）"""
     return [r for r in rows
             if (r["種別"] in blocking and not handled(r))
-            or (r["種別"] == "質問" and "issue" not in r["扱い"])]
+            or (r["種別"] == "質問" and "issue" not in r["扱い"] and not decided(r))]
 
 
 # ---------------------------------------------------------------- begin・stamp
@@ -464,8 +479,10 @@ def begin(root, design, kind="整合", full=False, branch=None, base=None):
             lines = [l for l in fp.read().splitlines() if not l.startswith((BEGIN, BEGIN_RANGE))]
     os.makedirs(os.path.dirname(path), exist_ok=True)
     mark = BEGIN_RANGE + f"{st['fp']}（比べる元 {st['base']}）" if st["form"] == "range" else BEGIN + st["fp"]
+    # 点検を始めた日は最初の begin の日のまま（点検し直しで引き継いだ質問の決定を、後の日と比べない）
+    day = [] if any(l.startswith(BEGAN_DAY) for l in lines) else [BEGAN_DAY + datetime.date.today().isoformat()]
     with open(path, "w", encoding="utf-8") as fp:
-        fp.write("\n".join([mark] + lines) + "\n")
+        fp.write("\n".join([mark] + day + lines) + "\n")
     print(f"{rec} に、点検する設計書の指紋を控えました。点検の結果の表をこのファイルに書き、終わったら stamp してください")
     return 0
 
@@ -542,9 +559,11 @@ def stamp(root, design, kind="整合", diff_base=None, confirmed_by=None, rng=No
         sys.exit(f"点検を始めたときと今とで、設計書が違います（始め {began[1]}・今 {now['fp']}）。古い設計書を点検したか、点検の途中で設計書が"
                  f"変わりました。記録は付けません。今のブランチの最新で begin{opt} からやり直してください")
     lines = [l for l in raw if not l.startswith(TOP) and not RANGE_RE.match(l)]
+    day = [l for l in lines if l.startswith(BEGAN_DAY)][:1]
+    lines = [l for l in lines if not l.startswith(BEGAN_DAY)]
     if not lines or not lines[0].startswith(COLUMNS[0]):
         lines.insert(0, "\t".join(COLUMNS))
-    top = [stamp_line(now)]
+    top = [stamp_line(now)] + day
     if diff_base:
         seeds = (im or impact(root, diff_base) or {}).get("seeds", {})
         top.append(DIFF + f"{diff_base}..HEAD（{_short(seeds)}）")
@@ -742,6 +761,56 @@ def closing_problems(root, design, k, rec, rows, before, base):
     return out
 
 
+def began_on(root, rec):
+    """点検を始めた日（YYYY-MM-DD）。分からなければ None。
+    # 点検を始めた日・全体の記録のファイル名の日付・記録のファイルを足したコミットの日のうち、いちばん前"""
+    days = []
+    path = os.path.join(root, rec)
+    if os.path.exists(path):
+        for l in open(path, encoding="utf-8").read().splitlines():
+            if l.startswith(BEGAN_DAY) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", l[len(BEGAN_DAY):].strip()):
+                days.append(l[len(BEGAN_DAY):].strip())
+    m = re.match(r"(\d{4}-\d{2}-\d{2})_", os.path.basename(rec))
+    if is_full(rec) and m:
+        days.append(m.group(1))
+    added = (_git(root, "log", "--diff-filter=A", "--format=%as", "--", rec) or "").split()
+    if added:
+        days.append(added[-1])
+    return min(days) if days else None
+
+
+def decision_problems(root, k, rec, rows, before):
+    """質問の行を「決定: DR-xxxx」で閉じたとき、その番号が決定の記録にあり、形が正しく、点検を始めた日より前の決定でないか。
+    向き先の記録（before）にすでにある行は、その PR で確かめたので見ない"""
+    import decisions
+    old = {(r["種別"], r["根拠の行ID"], r["扱い"]) for r in parse(before)[1]}
+    todo = [r for r in rows if r["種別"] == "質問" and decided(r) and (r["種別"], r["根拠の行ID"], r["扱い"]) not in old]
+    if not todo:
+        return []
+    got, bad, exists = decisions.load_record(root)
+    bad_lines = {n: what for n, what in bad}
+    day = began_on(root, rec)
+    out = []
+    fix = ("人の答えを決定の記録（docs/design/decisions.md）に1行足し（番号・日付・決めた人・決めたこと・根拠）、"
+           "「扱い」にその番号を「決定: DR-xxxx」と書く。すぐ決まらないなら issue を作り「issue: #番号」と書く")
+    for r in todo:
+        at = f"{r['根拠の行ID']}（質問）{r['扱い']}"
+        for did in decided(r):
+            row = got.get(did)
+            if not exists:
+                why = f"決定の記録（{decisions.RECORD}）がありません"
+            elif row is None:
+                why = f"{did} が決定の記録にありません"
+            elif row["line"] in bad_lines:
+                why = f"{did} の行の形が違います（{bad_lines[row['line']]}）"
+            elif day and re.fullmatch(r"\d{4}-\d{2}-\d{2}", row["date"]) and row["date"] < day:
+                why = f"{did} の日付 {row['date']} が、点検を始めた日 {day} より前です（この質問への答えではない決定を指している）"
+            else:
+                continue
+            out.append((rec, at, f"質問を閉じた決定を確かめられません: {why}", fix, k["ref"]))
+    return out
+
+
 def changed_records(root, base):
     """PR で変えた記録のファイル（base がなければ空）"""
     if not base:
@@ -818,6 +887,7 @@ def check(root, design):
         for p in checked:
             prow = rows if p == rec else read_record(os.path.join(root, p))[1]
             problems += closing_problems(root, design, k, p, prow, _before(root, base, p), base)
+            problems += decision_problems(root, k, p, prow, _before(root, base, p))
             for r in open_rows(prow, k["blocking"]):
                 kd = r["種別"]
                 at = f"{r['根拠の行ID']}（{kd}）"
@@ -830,8 +900,10 @@ def check(root, design):
                                      "仕組みの細部の話なら「実装へ: 行ID（テストの観点を書いた S-26 の行）」と書いてください", k["ref"]))
                 else:
                     problems.append((p, f"{at} {r['指摘']}",
-                                     "質問は業務で決めることです。issue にしないと、決まるまで追えません",
-                                     "スキルが出した下書きで issue を作り、「扱い」の列に「issue: #番号」と書いてください", k["ref"]))
+                                     "質問は業務で決めることです。人の答えを記録するか issue にしないと、決まるまで追えません",
+                                     "人がその場で答えたら、案内役が決定の記録（docs/design/decisions.md）に行を足し、「扱い」の列に"
+                                     "「決定: DR-xxxx」と書く。すぐ決まらないなら、スキルが出した下書きで issue を作り、"
+                                     "「扱い」の列に「issue: #番号」と書いてください", k["ref"]))
         rest = [(p, len(open_rows(read_record(os.path.join(root, p))[1], k["blocking"])))
                 for p in records(root, kind) if p not in checked]
         rest = [(p, n) for p, n in rest if n]

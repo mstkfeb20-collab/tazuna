@@ -310,6 +310,44 @@ printf -- '- [3] 予約番号は英数字\n' >> "$C"; g commit -qam c3
 c; want ng "PR で足した全体の記録が古ければ止める"
 rm -rf "$w"
 
+# 質問を決定の記録の番号で閉じる（#69）。「決定: DR-xxxx」は、その番号が記録にあり、形が正しく、点検を始めた日より前でなければ通す
+w=$(mktemp -d); mkdir -p "$w/docs/design" "$w/docs/review"
+python3 "$SNAP" "$w/docs/design/ID設計.md" "S-22-001|予約登録|"
+printf '# S-22-001 処理設計書：予約登録\n\n## D-03002 相関チェック\n\n- [1] 大人人数と子供人数の合計が1人以上であること\n' > "$w/docs/design/S-22-001_予約登録.md"
+rec="$w/docs/review/設計書の点検.tsv"; tech="$w/docs/review/技術の点検.tsv"
+printf '種別\t根拠の行ID\t指摘\t扱い\n' > "$tech"
+printf '| 番号 | 日付 | 決めた人 | 決めたこと | 根拠（PR・issue・会話） |\n| --- | --- | --- | --- | --- |\n| DR-0001 | 2026-12-20 | Masato | 取消は前日まで | 会話 2026-12-20 |\n| DR-0002 | 2027-01-01 | Masato | 団体の上限は20人 | 会話 2027-01-01 |\n| DR-0003 | 2027-01-01 | Masato | 団体の上限は20人 | |\n' > "$w/docs/design/decisions.md"
+printf '種別\t根拠の行ID\t指摘\t扱い\n' > "$rec"
+TAZUNA_ROOT="$w" python3 "$PY" begin >/dev/null
+sed -n 2p "$rec" | grep -q "^# 点検を始めた日: $(date +%F)$" && ok || ng "begin は点検を始めた日を書く: $(cat "$rec")"
+sed -i "s/^# 点検を始めた日: .*/# 点検を始めた日: 2027-01-01/" "$rec"
+TAZUNA_ROOT="$w" python3 "$PY" begin >/dev/null
+grep -q '^# 点検を始めた日: 2027-01-01$' "$rec" && [ "$(grep -c '^# 点検を始めた日' "$rec")" = 1 ] && ok || ng "begin をやり直しても、最初に始めた日のまま: $(cat "$rec")"
+printf '質問\tS-22-001/D-03002/1\t団体の上限は何人か\t決定: DR-0002\n' >> "$rec"
+TAZUNA_ROOT="$w" python3 "$PY" stamp >/dev/null 2>&1; TAZUNA_ROOT="$w" python3 "$PY" stamp --kind 技術 >/dev/null 2>&1
+sed -n 2p "$rec" | grep -q '^# 点検を始めた日: 2027-01-01$' && ok || ng "stamp は点検を始めた日を残す: $(cat "$rec")"
+check ok "質問を、記録にある決定の番号で閉じれば通す" $PR
+sed -i 's/決定: DR-0002$/決定: DR-0009/' "$rec"
+check ng "記録にない番号で閉じれば止める" $PR
+echo "$out" | grep -q 'DR-0009 が決定の記録にありません' && echo "$out" | grep -q '決定: DR-xxxx' && ok || ng "記録にない番号と、書き方を伝える: $out"
+sed -i 's/決定: DR-0009$/決定: DR-0001/' "$rec"
+check ng "点検を始めた日より前の決定で閉じれば止める" $PR
+echo "$out" | grep -q 'DR-0001 の日付 2026-12-20 が、点検を始めた日 2027-01-01 より前です' && ok || ng "日付が前であることを伝える: $out"
+sed -i 's/決定: DR-0001$/決定: DR-0002・DR-0003/' "$rec"
+check ng "いくつかの番号のうち1つでも形が違えば止める" $PR
+echo "$out" | grep -q 'DR-0003 の行の形が違います' && ok || ng "形の違う記録の行を伝える: $out"
+sed -i 's/| DR-0003 | 2027-01-01 | Masato | 団体の上限は20人 | |/| DR-0003 | 2027-01-01 | Masato | 団体の上限は20人 | 会話 2027-01-01 |/' "$w/docs/design/decisions.md"
+check ok "いくつかの番号がどれも記録にあれば通す" $PR
+sed -i 's/決定: DR-0002・DR-0003$/決定: 上限は20人/' "$rec"
+check ng "番号のない「決定:」では閉じない" $PR
+sed -i 's/決定: 上限は20人$/issue: #12/' "$rec"
+check ok "以前の書き方（issue: #番号）も通す" $PR
+sed -i '/^# 点検を始めた日/d' "$rec"; sed -i 's/issue: #12$/決定: DR-0001/' "$rec"
+check ok "点検を始めた日が分からない記録では、番号があるかだけを見る" $PR
+rm "$w/docs/design/decisions.md"
+check ng "決定の記録がなければ止める" $PR
+rm -rf "$w"
+
 # 移し替え（migrate）: 前の形の1つのファイルを …/過去.tsv に移す。中身はそのまま。移した後も読み、止める扱いは変えない
 w=$(mktemp -d); mkdir -p "$w/docs/design" "$w/docs/review"
 python3 "$SNAP" "$w/docs/design/ID設計.md" "S-22-001|予約登録|"
