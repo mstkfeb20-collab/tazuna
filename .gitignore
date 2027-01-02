@@ -5,3 +5,5 @@ target/
 .DS_Store
 __pycache__/
 .pit/
+# アプリの実行・テストで出るログ
+logs/

@@ -634,7 +634,9 @@ def local_state(busy=None, busy_prs=None):
     facts["hardcode_open"] = sum(1 for e in allow if not e[4])
     todos += hardcode_todos(allow)
     todos += ui_todos(ROOT)
+    tagless, _ = report.untested_split(ROOT, reqs, refs)
     facts.update(reqs=reqs, untested=sorted(r for r in reqs if r not in refs and r not in waiting),
+                 tagless=sorted(r for r in tagless if r not in waiting),
                  docs=states, done=sum(1 for _, s in states.values() if s == "完了"),
                  proposed=sum(1 for _, s in states.values() if s == "（案）あり"))
     return todos, facts, cat
@@ -723,7 +725,8 @@ def github_state(facts):
                               f"PR #{n} の「tazuna の PR レポート」のコメントで、テスト仕様の行と未対応の作業を確かめる。"
                               "問題なければ「Ready for review」→ 承認 → Squash and merge"))
     # 要件と issue
-    linked = {r for i in issues for r in REQ_RE.findall((i.get("title") or "") + (i.get("body") or ""))}
+    linked = set(report.issues_for(facts.get("untested", []), report.req_labels(ROOT),
+                                   [(i["number"], i.get("title") or "", i.get("body") or "") for i in issues]))
     for i in issues:
         if is_bug(i):
             ref = re.compile(rf"#{i['number']}\b")
@@ -834,7 +837,8 @@ def gitlab_state(facts):
             todos.append(Todo(15, "社員", f"MR !{n} の CI が動いていない",
                               "MR のパイプラインがありません（.gitlab-ci.yml の取り込み漏れ、または Runner がない）",
                               f"MR !{n} の「Pipelines」で「Run pipeline」を押す。動かなければ案件リーダーに伝える"))
-    linked = {r for i in issues for r in REQ_RE.findall((i.get("title") or "") + (i.get("description") or ""))}
+    linked = set(report.issues_for(facts.get("untested", []), report.req_labels(ROOT),
+                                   [(i["iid"], i.get("title") or "", i.get("description") or "") for i in issues]))
     for i in issues:
         if is_bug(i):
             ref = re.compile(rf"#{i['iid']}\b")
@@ -892,18 +896,60 @@ def foundation_tasks(cat=None):
     return [t for t in files if os.path.basename(t)[:8] in cat.instances and cat.function_of(os.path.basename(t)[:8]) is None]
 
 
+JOB_RE = re.compile(r"\bJ\d{3}\b")
+JOB_ORDER_ITEM = "D-08003"  # バッチ設計書の「先行・後続関係」
+
+
+def _job_deps(cat):
+    """{機能: {先行ジョブの機能}}。バッチ設計書の先行・後続関係（D-08003）の「先行は J110」と「J110→J120→J130」から"""
+    job_func = {}
+    for inst, name in catalog.design_files(DESIGN).items():
+        m = re.match(r"S-\d{2}-\d{3}_(J\d{3})", name)
+        if m and cat.function_of(inst):
+            job_func[m.group(1)] = cat.function_of(inst)
+    deps = {}
+    for inst, name in catalog.design_files(DESIGN).items():
+        f = cat.function_of(inst)
+        text = open(os.path.join(DESIGN, name), encoding="utf-8").read()
+        sec = re.search(r"^## " + JOB_ORDER_ITEM + r"[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+        if not sec:
+            continue
+        body = sec.group(1)
+        for chain in re.findall(r"J\d{3}(?:\s*→\s*J\d{3})+", body):
+            jobs = JOB_RE.findall(chain)
+            for a, b in zip(jobs, jobs[1:]):
+                if a in job_func and b in job_func and job_func[a] != job_func[b]:
+                    deps.setdefault(job_func[b], set()).add(job_func[a])
+        if f:
+            for part in re.findall(r"先行は([^、。後]*)", body):
+                for a in JOB_RE.findall(part):
+                    if a in job_func and job_func[a] != f:
+                        deps.setdefault(f, set()).add(job_func[a])
+    return deps
+
+
 def req_order(reqs, cat=None):
-    """要件を実装の順に並べる。(並べた要件, {要件: [先に要る要件]})。
-    機能の設計書の行が、ほかの機能の行IDを指していれば、指された機能が先（ほかから使われる機能から）。
-    循環は要件の番号順で切る。同じ段では、ほかから使われる数が多いものを先にする"""
+    """要件を実装の順に並べる。(並べた要件, {要件: [先に要る要件]})。順の決め方は req_order_full"""
+    out, need, _ = req_order_full(reqs, cat)
+    return out, need
+
+
+def req_order_full(reqs, cat=None):
+    """要件を実装の順に並べる。(並べた要件, {要件: [先に要る要件]}, [循環した機能の要件の組])。
+    先に要る機能は、次の3つで決める（tazuna #75）。
+    - データ: CRUD の行（D-05006）で「〜を作成する」テーブルを作る機能が、そのテーブルを使う機能より先（作る機能が1つに決まるテーブルだけ）
+    - ジョブの先行: バッチ設計書の先行・後続関係（D-08003）で先行のジョブの機能が先
+    - 参照: 機能の設計書の行が、ほかの機能の行IDを指していれば、指された機能が先。ただし片方向のときだけ（互いに指し合う機能は、
+      行の参照が多いだけで、どちらが先とは言えない）
+    循環が残ったら、ほかから使われる数が多い機能を仮に先にし、循環した組を返す"""
     cat = cat or (catalog.load(DESIGN) if os.path.isfile(os.path.join(DESIGN, catalog.SNAPSHOT)) else None)
     if not cat:
-        return sorted(reqs), {}
+        return sorted(reqs), {}, []
     center = {}
     for r in reqs:
         m = re.match(r"REQ-(\d{2})(\d{3})$", r)
         center[r] = cat.function_of(f"S-{m.group(1)}-{m.group(2)}") if m else None
-    deps = {}  # 機能 → 指している別の機能
+    refs = {}  # 機能 → 指している別の機能
     for inst, name in catalog.design_files(DESIGN).items():
         f = cat.function_of(inst)
         if not f:
@@ -912,7 +958,10 @@ def req_order(reqs, cat=None):
         for ref in set(re.findall(r"(S-\d{2}-\d{3})/D-\d{5}", text)):
             g = cat.function_of(ref) if ref in cat.instances else None
             if g and g != f:
-                deps.setdefault(f, set()).add(g)
+                refs.setdefault(f, set()).add(g)
+    deps = {f: {g for g in gs if f not in refs.get(g, set())} for f, gs in refs.items()}  # 片方向の参照だけ
+    for f, gs in _job_deps(cat).items():
+        deps.setdefault(f, set()).update(gs)
     # データの依存: CRUD の行（D-05006）で「〜を作成する」テーブルを作る機能は、そのテーブルを使う機能より先
     try:
         import gaps
@@ -945,25 +994,37 @@ def req_order(reqs, cat=None):
     by_func = {}
     for r in sorted(reqs):
         by_func.setdefault(center[r], []).append(r)
-    left, done, out = set(by_func), set(), []
+    left, done, out, cycles = set(by_func), set(), [], []
     while left:  # 機能の単位で並べ、同じ機能の要件はまとめて出す
-        ready = [g for g in left if not g or not (deps.get(g, set()) - done - {g})] or [min(left, key=lambda g: by_func[g][0])]
+        # 先に要る機能のうち、まだ並べていないもの（並べる対象にない機能は、作ってあるか、別に進めるものとして待たない）
+        ready = [g for g in left if not g or not ((deps.get(g, set()) & left) - {g})]
+        if not ready:  # 循環: ほかから使われる数が多い機能を仮に先にする
+            g = min(left, key=lambda g: (-used.get(g, 0), by_func[g][0]))
+            blockers = sorted(x for b in (deps.get(g, set()) & left) - {g} for x in by_func.get(b, [])[:1])
+            cycles.append([by_func[g][0]] + blockers)
+            ready = [g]
         ready.sort(key=lambda g: (-used.get(g, 0), by_func[g][0]))
         g = ready[0]
         out += by_func[g]
         left.discard(g)
         done.add(g)
     need = {r: sorted({x for g in deps.get(center[r], ()) for x in by_func.get(g, []) if x != r}) for r in reqs}
-    return out, need
+    return out, need, cycles
 
 
-def impl_todos(unlinked, hold, foundation):
+def impl_todos(unlinked, hold, foundation, tagless=()):
     """設計の関門を通ったあとの実装の案内。土台（共通の作業一覧）を先に、機能は依存の順に。
-    foundation: 【土台】の issue の状態（"none"・"open"・"closed"。手元では None ＝ 分からない）"""
+    foundation: 【土台】の issue の状態（"none"・"open"・"closed"。手元では None ＝ 分からない）
+    tagless: 付け忘れの見込みの要件（作ってあるが要件のタグがない）。issue を作る案内ではなく、タグを付ける案内にする"""
+    tag = [r for r in unlinked if r in set(tagless)]
+    unlinked = [r for r in unlinked if r not in set(tagless)]
+    pre = [Todo(34, "社員", f"作ってある要件のテストに要件のタグを付ける（{len(tag)} 件）",
+                "要件の設計書の行をテストかコードが指していますが、要件の @Tag(\"REQ-xxxxx\") がありません: " + "、".join(tag),
+                "その要件の完了条件を確かめているテストに、要件の @Tag を足す issue を1本作る（本体は変えない）")] if tag else []
     if hold or not unlinked:
-        return [Todo(35, "社員", f"{r} を実装する issue を作る", "要件は決まっているのに、テストも開いている issue もありません",
+        return pre + [Todo(35, "社員", f"{r} を実装する issue を作る", "要件は決まっているのに、テストも開いている issue もありません",
                      f"python3 scripts/report/next.py --issue {r} で下書きを作り、範囲を書いて issue にする") for r in unlinked]
-    out = []
+    out = list(pre)
     base = foundation_tasks()
     if base and foundation in (None, "none"):
         out.append(Todo(33, "社員", f"土台（共通の作業一覧 {len(base)} 件）を実装する issue を作る",
@@ -977,12 +1038,16 @@ def impl_todos(unlinked, hold, foundation):
                         "土台ができる前に機能を作ると、共通の部品を機能ごとに作ってしまいます",
                         "【土台】の issue を先に進める"))
         return out
-    order, need = req_order(unlinked)
+    order, need, cycles = req_order_full(unlinked)
+    if cycles:
+        out.append(Todo(35, "社員", "実装の順が決まらない機能がある（互いに先に要る）",
+                        "依存が循環しているので、下の順は仮です: " + "、".join(" ⇄ ".join(c) for c in cycles),
+                        "どちらの機能を先に作るかを決め、issue の「始める時期」に書く"))
     for k, r in enumerate(order):
-        pre = need.get(r, [])
+        need_r = need.get(r, [])
         out.append(Todo(35, "社員", f"{r} を実装する issue を作る（{k + 1} 番目）",
                         "要件は決まっているのに、テストも開いている issue もありません"
-                        + (f"。先に要る機能: {'・'.join(pre)}（その設計書の行を指している）" if pre else "。ほかの機能に頼らない"),
+                        + (f"。先に要る機能: {'・'.join(need_r)}" if need_r else "。ほかの機能に頼らない"),
                         f"python3 scripts/report/next.py --issue {r} で下書きを作り、範囲を書いて issue にする"
                         + ("（土台のあと）" if base else "")))
     return out
@@ -1228,6 +1293,36 @@ def main_failed_todo(sha, url):
                 "CI が作った issue「【main の失敗】」を見る。デグレなら原因の PR を戻すか直しの PR を最優先で出す。テストが弱いなら、その issue を割り当ててテストを足す")
 
 
+def prerequisite_notes(req, same, reqs, issues=False):
+    """issue の下書きの頭に出す注意（tazuna #75）。
+    - 先に要る機能に、テストも issue もない: その機能がないと作れない行は、この issue に入れず、その機能の issue に回す
+    - この issue の要件が、開いている issue にも出ている: どちらで作るかを決める
+    issues: [(番号, 題, 本文)]。False なら読みに行く（読めなければ、issue の有無は出さない）"""
+    if issues is False:
+        issues = changes.open_issues(ROOT)
+    refs = report.test_refs(ROOT)
+    labels = report.req_labels(ROOT)
+    try:
+        _, need, _ = req_order_full(sorted(reqs))
+    except Exception:  # noqa: BLE001  順が出せなくても下書きは出す
+        need = {}
+    pre = sorted({x for r in same for x in need.get(r, []) if x not in same})
+    linked = report.issues_for(sorted(set(pre) | set(same)), labels, issues or [])
+    out = []
+    missing = [r for r in pre if r not in refs and (issues is not None and r not in linked)]
+    if missing:
+        out += ["## 先に要る機能（注意）", "",
+                "この機能が頼る次の機能に、テストも開いている issue もありません。その機能がないと作れない行は、"
+                "この issue の範囲に入れず、その機能の issue に回してください（先にその issue を作る）。", "",
+                *[f"- {r} {labels.get(r, '')}".rstrip() for r in missing], ""]
+    dup = [r for r in same if r in linked]
+    if dup:
+        out += ["## 開いている issue と重なる要件（注意）", "",
+                "次の要件は、開いている issue にも出ています。どちらで作るかを決め、ここから外すなら完了条件と「対象要件:」から消してください。", "",
+                *[f"- {r} {labels.get(r, '')}（#{'・#'.join(map(str, linked[r]))}）" for r in dup], ""]
+    return out
+
+
 def issue_draft(req):
     if req == TO_STANDARD:
         return standard_draft()
@@ -1274,8 +1369,10 @@ def issue_draft(req):
             elif kind == "機能" and (lid in rule_ids or cat.function_of(lid.split("/")[0]) is None) and named - {center}:
                 # 共通の書類の行（全機能で守る決まり・作法）のうち、前の PR が仕組みをほかの機能で作ると決めた行。この機能も同じ行き先にそろえる
                 routed.append(f"- `{lid}` {reason}（PR #{num} で決めた行き先）")
+    warn = prerequisite_notes(req, same, reqs)
     return "\n".join([
         *size_note(len(same) + open_task_count(mine), "要件と作業一覧"),
+        *warn,
         f"## やること", "", "（何を作るか・変えるかを1〜2文で）", "",
         "## 完了条件", "",
         f"`{f}` の要件がすべてテストで確かめられ、Lint とテストが通ること。", "",
@@ -1331,7 +1428,8 @@ def main():
         gfacts["unlinked"] = facts.get("untested", [])  # GitHub・GitLab を見ないので、テストのない要件をすべて挙げる
     if not a.local:
         todos += owner_todos(gfacts)
-    todos += impl_todos(gfacts.get("unlinked", []), facts.get("design_hold"), None if a.local else gfacts.get("foundation"))
+    todos += impl_todos(gfacts.get("unlinked", []), facts.get("design_hold"), None if a.local else gfacts.get("foundation"),
+                        facts.get("tagless", []))
     if "merged" in gfacts:
         todos += unhandled_todos(open_unhandled(gfacts["merged"]))
         todos += feedback_todos(gfacts["merged"])
@@ -1365,7 +1463,9 @@ def main():
         if facts.get("busy"):
             out.append("- 開いている PR で書いている・レビュー中の書類: "
                        + "、".join(f"{i} {v}" for i, v in sorted(facts["busy"].items())))
-        out.append(f"- 要件: {len(facts.get('reqs', {}))} 件（テストなし {len(facts.get('untested', []))}）")
+        un, tl = facts.get("untested", []), facts.get("tagless", [])
+        out.append(f"- 要件: {len(facts.get('reqs', {}))} 件（テストなし {len(un)}"
+                   + (f"。うち付け忘れの見込み {len(tl)}・手がかりなし {len(un) - len(tl)}" if tl else "") + "）")
     if "prs" in gfacts:
         pr = "MR" if platform() == "gitlab" else "PR"
         out.append(f"- 開いている {pr} {gfacts['prs']} 件・issue {gfacts['issues']} 件")
