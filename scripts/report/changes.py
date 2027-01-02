@@ -82,6 +82,16 @@ def open_changes(root):
     return out
 
 
+def open_issues(root):
+    """[(番号, 題, 本文)]。開いている issue（PR・MR を除く）。読めないときは None"""
+    if platform(root) == "gitlab":
+        got = gitlab.api("projects/:id/issues?state=opened&per_page=100", root=root)
+        return None if got is None else [(i["iid"], i.get("title") or "", i.get("description") or "") for i in got]
+    got = gh("repos/{owner}/{repo}/issues?state=open&per_page=100", root)
+    return None if got is None else [(i["number"], i.get("title") or "", i.get("body") or "")
+                                     for i in got if "pull_request" not in i]
+
+
 def read_file(root, path, sha):
     """PR（MR）の先頭のコミットにあるファイルの中身。読めないときは None"""
     import base64

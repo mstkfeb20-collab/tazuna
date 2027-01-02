@@ -36,6 +36,8 @@ LID_RE = re.compile(LID)
 REQ_RE = re.compile(r"REQ-\d+")
 ENTRY_RE = re.compile(rf"^- (?:\[[ x]\] )?(.*)（({LID})・[^）]*）")
 TEST_DIRS = os.environ.get("TAZUNA_TEST_DIRS", "src/test tests").split()
+CODE_DIRS = os.environ.get("TAZUNA_CODE_DIRS", "src/main").split()
+LABEL_RE = re.compile(r"^([A-Z]{1,3}-?\d{2,3})")
 
 
 def read(path):
@@ -115,6 +117,61 @@ def test_refs(root):
                 for key in set(LID_RE.findall(text)) | set(REQ_RE.findall(text)):
                     refs.setdefault(key, set()).add(rel)
     return refs
+
+
+def req_labels(root):
+    """{REQ: 見出しの名前}（「SC-11予約取消（画面設計書）」など）"""
+    out = {}
+    for path in sorted(glob.glob(os.path.join(root, "docs", "requirements", "*.md"))):
+        for line in read(path).splitlines():
+            m = re.match(r"^## (REQ-\d+)\s*(.*)$", line)
+            if m:
+                out[m.group(1)] = m.group(2).strip()
+    return out
+
+
+def instance_refs(root, refs=None):
+    """テストとコードが行IDで指している書類実体ID（S-xx-yyy）"""
+    out = {k.split("/")[0] for k in (test_refs(root) if refs is None else refs) if "/" in k}
+    for d in CODE_DIRS:
+        for dirpath, _, names in os.walk(os.path.join(root, d)):
+            for n in names:
+                try:
+                    text = read(os.path.join(dirpath, n))
+                except (UnicodeDecodeError, OSError):
+                    continue
+                out |= {lid.split("/")[0] for lid in LID_RE.findall(text)}
+    return out
+
+
+def untested_split(root, reqs, refs):
+    """要件のタグのテストがない要件を、(付け忘れの見込み, 手がかりなし) に分ける。
+    付け忘れの見込み: その要件の書類（REQ-AABBB なら S-AA-BBB）の行を、テストかコードが指している（作ってあるが要件のタグがない）。
+    手がかりなし: どこからも指されていない（作っていないか、作ったが設計の行も要件も指していない）"""
+    seen = instance_refs(root, refs)
+    tagless, none = [], []
+    for r in sorted(reqs):
+        if r in refs:
+            continue
+        m = re.match(r"REQ-(\d{2})(\d{3})$", r)
+        (tagless if m and f"S-{m.group(1)}-{m.group(2)}" in seen else none).append(r)
+    return tagless, none
+
+
+def issues_for(reqs, labels, issues):
+    """{REQ: [issue の番号]}。issues: [(番号, 題, 本文)]。
+    REQ が題か本文に出ているか、見出しの頭の ID（SC-11・J180 など）が題に出ていれば結ぶ
+    （本文の ID は「範囲外: J120」のような言及が多いので見ない）"""
+    out = {}
+    for r in reqs:
+        m = LABEL_RE.match(labels.get(r, ""))
+        req_pat = re.compile(re.escape(r) + r"(?![0-9])")
+        id_pat = re.compile(r"(?<![A-Za-z0-9-])" + re.escape(m.group(1)) + r"(?![0-9])") if m else None
+        nums = [n for n, title, body in issues
+                if req_pat.search(title + "\n" + body) or (id_pat and id_pat.search(title))]
+        if nums:
+            out[r] = nums
+    return out
 
 
 def doc_states(root):
@@ -469,6 +526,34 @@ def pr_report(base, body, surefire_dir=None, lint=None, quality_dir=None, ready=
 
 # ---- 日次 ----
 
+def untested_lines(root, reqs, refs, issues=False):
+    """日次レポートの「テストのまだない要件」。issue もテストもない要件（作るものが見えていないもの）を先に出す。
+    issues: [(番号, 題, 本文)]。False なら読みに行く（読めなければ None）"""
+    tagless, none = untested_split(root, reqs, refs)
+    if not tagless and not none:
+        return ["- テストのまだない要件: なし"]
+    if issues is False:
+        import changes
+        issues = changes.open_issues(root)
+    labels = req_labels(root)
+    linked = issues_for(tagless + none, labels, issues or [])
+    name = lambda r: f"{r} {labels.get(r, '')}".strip()
+    out = [f"- テストのまだない要件: {len(tagless) + len(none)} 件"]
+    if issues is None:
+        out.append("  - 開いている issue を読めませんでした。`python3 scripts/report/next.py` で issue の有無を確かめる")
+    else:
+        lost = [r for r in none if r not in linked]
+        out.append(f"  - **issue もテストもない（作るものが見えていない）: {len(lost)} 件**"
+                   + (" — `python3 scripts/report/next.py --issue REQ-xxxxx` で issue を作る" if lost else ""))
+        out += [f"    - {name(r)}" for r in lost]
+        with_issue = [r for r in none if r in linked]
+        if with_issue:
+            out.append(f"  - issue はある: " + "、".join(f"{r}（#{'・#'.join(map(str, linked[r]))}）" for r in with_issue))
+    if tagless:
+        out.append(f"  - 付け忘れの見込み（要件の設計書の行をテストかコードが指している。要件の @Tag を足す）: {', '.join(tagless)}")
+    return out
+
+
 def daily_report(branch, since):
     head = git("rev-parse", "-q", "--verify", branch + "^{commit}").stdout.strip()
     if not head:
@@ -497,7 +582,7 @@ def daily_report(branch, since):
         tested = sorted(r for r in now_reqs if r in now_refs and r not in old_refs)
         out += ["", "### 要件", "", f"- 新しく決まった要件: {', '.join(new_reqs) or 'なし'}",
                 f"- テストありになった要件: {', '.join(tested) or 'なし'}",
-                f"- テストのまだない要件: {', '.join(sorted(r for r in now_reqs if r not in now_refs)) or 'なし'}"]
+                *untested_lines(ROOT, now_reqs, now_refs)]
         counts = {}
         for _, st in now_docs.values():
             counts[st] = counts.get(st, 0) + 1

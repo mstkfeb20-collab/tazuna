@@ -91,5 +91,25 @@ grep -q 'レビュー準備完了にすると止まるもの' <<<"$out" && grep 
 out=$(TAZUNA_ROOT="$w" python3 "$PY" pr --base HEAD~1 --body-file <(printf '対象要件: なし') --ready-check "$w/ready.txt")
 grep -q 'レビュー準備完了にすると止まるもの' <<<"$out" && { fail=$((fail + 1)); echo "NG: 止まるものがなければ出さない"; } || pass=$((pass + 1))
 
+# テストのまだない要件を分ける（tazuna #75）: issue もテストもない・issue はある・付け忘れの見込み
+x=$(mktemp -d); mkdir -p "$x/docs/requirements" "$x/src/test" "$x/src/main"
+printf '# 要件\n\n## REQ-21013 SC-11予約取消（画面設計書）\n\n## REQ-23006 J160保持期間切れの削除（ジョブ設計書）\n\n## REQ-22001 予約登録\n\n## REQ-23008 J180支払期限の案内（ジョブ設計書）\n' > "$x/docs/requirements/S-22-001_a.md"
+printf '@Tag("REQ-22001")\n@Tag("S-23-006/D-15001/1")\n' > "$x/src/test/ATest.java"
+out=$(cd "$ROOT/scripts/report" && TAZUNA_ROOT="$x" python3 -c "
+import report
+reqs, _ = report.requirements(report.ROOT); refs = report.test_refs(report.ROOT)
+print(report.untested_split(report.ROOT, reqs, refs))
+print(report.issues_for(['REQ-21013', 'REQ-23008'], report.req_labels(report.ROOT), [(201, 'J180 の案内を作る', ''), (240, '別', '範囲外: SC-11')]))
+print('\n'.join(report.untested_lines(report.ROOT, reqs, refs, [(201, 'J180 の案内を作る', '')])))
+print('\n'.join(report.untested_lines(report.ROOT, reqs, refs, None)))" 2>&1)
+check "付け忘れの見込みと手がかりなしに分ける" "(['REQ-23006'], ['REQ-21013', 'REQ-23008'])" "$out"
+check "題の ID で結び、本文の言及では結ばない" "{'REQ-23008': [201]}" "$out"
+check "issue もテストもない要件を先に出す" "**issue もテストもない（作るものが見えていない）: 1 件**" "$out"
+check "その要件の名前を出す" "    - REQ-21013 SC-11予約取消（画面設計書）" "$out"
+check "issue のある要件は番号を添える" "issue はある: REQ-23008（#201）" "$out"
+check "付け忘れの見込みを出す" "付け忘れの見込み（要件の設計書の行をテストかコードが指している。要件の @Tag を足す）: REQ-23006" "$out"
+check "issue を読めなければそう出す" "開いている issue を読めませんでした" "$out"
+rm -rf "$x"
+
 echo "report: ${pass} 件成功 / ${fail} 件失敗"
 [ "$fail" -eq 0 ]

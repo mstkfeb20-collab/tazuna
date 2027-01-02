@@ -361,5 +361,53 @@ no "承認とモックがそろえば出さない" "画面モックを作る・�
 no "部品を使えば出さない" "見た目を反映する" "$out"
 rm -rf "$u"
 
+# 実装の順（tazuna #75）: 互いに指し合う参照は依存にしない・ジョブの先行は依存にする・並べる対象にない機能は待たない
+v=$(mktemp -d); mkdir -p "$v/docs/design" "$v/docs/requirements" "$v/src/test" "$v/src/main"
+python3 "$SNAP" "$v/docs/design/ID設計.md" "S-22-001|予約取消|" "S-22-002|予約照会|" "S-22-031|振込取込|" "S-22-032|支払期限切れ取消|" "S-23-001|J110振込取込|S-22-031" "S-23-002|J120支払期限切れ取消|S-22-032" "S-22-009|予約登録|"
+printf '# S-22-001 処理設計書：予約取消\n\n## D-03002 相関\n\n- [1] 照会（S-22-002/D-03002/1）から開く。登録（S-22-009/D-03002/1）の予約\n' > "$v/docs/design/S-22-001_予約取消.md"
+printf '# S-22-002 処理設計書：予約照会\n\n## D-03002 相関\n\n- [1] 取消（S-22-001/D-03002/1）へ進む\n' > "$v/docs/design/S-22-002_予約照会.md"
+printf '# S-23-001 J110\n\n## D-08003 先行・後続関係\n\n- [1] J110→J120の先行関係とする\n' > "$v/docs/design/S-23-001_J110振込取込.md"
+printf '# S-23-002 J120\n\n## D-08003 先行・後続関係\n\n- [1] 先行はJ110、後続はJ130。\n' > "$v/docs/design/S-23-002_J120支払期限切れ取消.md"
+printf '# S-22-009 予約登録\n' > "$v/docs/design/S-22-009_予約登録.md"
+out=$(cd "$ROOT/scripts/report" && TAZUNA_ROOT="$v" python3 -c "
+import next
+o, need, cy = next.req_order_full(['REQ-22001', 'REQ-22002', 'REQ-23001', 'REQ-23002'])
+print('order', o); print('need', need['REQ-22001'], need['REQ-22002'], need['REQ-23002']); print('cycles', cy)" 2>&1)
+check "互いに指し合う参照は依存にしない" "need [] [] ['REQ-23001']" "$out"
+check "ジョブの先行は依存にする（頼られる J110 を先に）" "order ['REQ-23001', 'REQ-22001', 'REQ-22002', 'REQ-23002']" "$out"
+check "並べる対象にない機能（予約登録）は待たず、循環もない" "cycles []" "$out"
+# 片方向の依存が循環したら、循環した組を返し、案内に出す
+printf '# S-22-002 処理設計書：予約照会\n\n## D-03002 相関\n\n- [1] 一覧\n' > "$v/docs/design/S-22-002_予約照会.md"
+printf '# S-23-001 J110\n\n## D-08003 先行・後続関係\n\n- [1] 先行はJ120。\n' > "$v/docs/design/S-23-001_J110振込取込.md"
+out=$(cd "$ROOT/scripts/report" && TAZUNA_ROOT="$v" python3 -c "
+import next
+o, need, cy = next.req_order_full(['REQ-23001', 'REQ-23002'])
+print('cycles', cy)
+print([t.what for t in next.impl_todos(['REQ-23001', 'REQ-23002'], False, 'closed')])" 2>&1)
+check "循環した組を返す" "cycles [['REQ-23001', 'REQ-23002']]" "$out"
+check "循環を案内に出す" "実装の順が決まらない機能がある（互いに先に要る）" "$out"
+# 作ってあるのに要件のタグがない要件は、issue を作る案内ではなく、タグを付ける案内にする
+out=$(cd "$ROOT/scripts/report" && TAZUNA_ROOT="$v" python3 -c "
+import next
+print([t.what for t in next.impl_todos(['REQ-22001', 'REQ-22002'], False, 'closed', ['REQ-22002'])])" 2>&1)
+check "付け忘れはタグを付ける案内" "作ってある要件のテストに要件のタグを付ける（1 件）" "$out"
+no "付け忘れに issue を作る案内を出さない" "REQ-22002 を実装する issue を作る" "$out"
+# issue の下書き: 先に要る機能にテストも issue もなければ注意、開いている issue と重なれば注意
+printf '# 要件\n\n## REQ-22001 予約取消\n\n- 完了条件: 取り消せる\n' > "$v/docs/requirements/S-22-001_予約取消.md"
+printf '# 要件\n\n## REQ-23001 J110振込取込（ジョブ設計書）\n\n- 完了条件: 取り込む\n\n## REQ-23002 J120支払期限切れ取消（ジョブ設計書）\n\n- 完了条件: 取り消す\n' > "$v/docs/requirements/S-23-001_J110.md"
+out=$(cd "$ROOT/scripts/report" && TAZUNA_ROOT="$v" python3 -c "
+import next, report
+reqs, _ = report.requirements(next.ROOT)
+print('A', next.prerequisite_notes('REQ-23002', ['REQ-23002'], reqs, issues=[]))
+print('B', next.prerequisite_notes('REQ-23002', ['REQ-23002'], reqs, issues=[(201, 'J110 を作る', '')]))
+print('C', next.prerequisite_notes('REQ-23002', ['REQ-23002'], reqs, issues=[(9, 'J120 の続き', ''), (10, '別', '範囲外: J120')]))
+print('D', next.prerequisite_notes('REQ-23002', ['REQ-23002'], reqs, issues=None))" 2>&1)
+check "先に要る機能にテストも issue もなければ注意" "A ['## 先に要る機能（注意）'" "$out"
+check "先に要る機能の名前を出す" "- REQ-23001 J110振込取込（ジョブ設計書）" "$out"
+check "題の ID で issue があれば注意しない" "B []" "$out"
+check "重なる issue は題の ID で結ぶ" "REQ-23002 J120支払期限切れ取消（ジョブ設計書）（#9）" "$out"
+check "issue を読めなければ注意を出さない" "D []" "$out"
+rm -rf "$v"
+
 echo "next: ${pass} 件成功 / ${fail} 件失敗"
 [ "$fail" -eq 0 ]
