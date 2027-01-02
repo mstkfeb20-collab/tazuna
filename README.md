@@ -159,6 +159,7 @@ PR・MR の「レビュアーに判断してほしいこと」の質問には、
 
 - **PR 単位:** CI が PR にコメントする（`scripts/report/report.py pr`）。対象要件ごとに、テスト仕様の行がテストで確かめられたか（テストに付けた `@Tag("S-26-xxx/D-xxxxx/n")` を数える）、作業一覧の行のうち PR の本文に「未対応: 行ID（理由）」と書いたもの、「設計書から: 行ID（理由）」と書いた設計書の行（転記先にあるか、ないか）、テストと Lint の結果、保護ファイルに触れていないかを出す。
 - **日次:** `.github/workflows/tazuna-report.yml` が平日の朝に、統合ブランチごとの issue「日次レポート（ブランチ名）」にコメントする。状態が変わった書類、新しく決まった要件、テストありになった要件、コミットを出す。対象はリポジトリの変数 `TAZUNA_REPORT_BRANCHES`（空白区切り、既定は `develop`）。main を商用リリース版にする運用では main を対象にしない。
+- **issue の開き直し:** `.github/workflows/tazuna-reopen.yml` が、PR のマージで閉じた issue のうち、PR の本文に閉じる書き方（Fixes #n など）がないものを開き直す。Copilot が Development の欄で結び付けた issue は、本文に書いていなくても閉じるため。GitHub だけ
 
 ### 設計書の書き方の決まり
 

@@ -98,6 +98,7 @@ harness:
     - bash scripts/lint/tests/test-decision-marks.sh
     - bash scripts/lint/tests/test-line-refs.sh
     - bash scripts/lint/tests/test-ref-grammar.sh
+    - bash scripts/lint/tests/test-reopen-issue.sh
     - bash scripts/lint/tests/test-run-all-base.sh
     - bash scripts/lint/tests/test-ci-parity.sh
     # 評価の関門（tazuna 本体だけ。点検のスキル・エージェント・型を変えた MR は、同じ MR で評価を回す）
