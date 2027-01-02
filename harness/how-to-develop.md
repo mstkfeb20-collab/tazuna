@@ -265,6 +265,7 @@ GitLab の Code Owners は Premium 以上。無料版では CODEOWNERS は読ま
 | Copilot が作業の途中で止まった（「未対応」が残っている） | 1回の作業がおよそ30分で切れる | CI を承認してから、「大きい作業を続けて頼む」の雛形で `@copilot` のコメントを貼る |
 | `ID設計.xlsx` がぶつかる | Excel は git でマージできない | 書類やテーブルを足す PR（相棒の `list`・`scaffold` を含む）は、同時に1本だけにする。ぶつかったら後の方を作り直す |
 | 型（tazuna）を直したのに案件に効かない | 案件はタグで型を取り込む | tazuna でタグを打ち、案件で `scripts/tazuna-update.sh <タグ>` の PR を出してマージする |
+| 一部だけを作った Copilot の PR のマージで、issue が閉じた（GitHub） | Copilot は PR を作るときに issue と結び付ける（Development の欄）。結び付いた issue は、本文に Fixes がなくてもマージで閉じる | `.github/workflows/tazuna-reopen.yml` が、PR の本文に閉じる書き方（Fixes #n など）がなければ開き直してコメントする。終わりにするときは、本文に Fixes #n を書く（閉じたままになる） |
 | 自動で出た転記の PR の CI が動かない（GitHub） | 標準の権限で作った PR では CI が動かない | PR を一度閉じて開き直す。`TAZUNA_BOT_TOKEN` を登録すると不要 |
 | GitLab でドラフトを外しても CI がそのまま | GitLab は動き直さない | Run pipeline を押す（案内役が促す） |
 | main を取り込んだら点検が古いと止まった | 自分の変えた行の影響の範囲（参照する・される行）を、ほかの PR が変えた | `review_record.py scope --base origin/main` で範囲を見て、点検役に差分の点検を頼み直す。範囲の外の変更では止まらない |

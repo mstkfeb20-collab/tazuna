@@ -1,0 +1,45 @@
+# PR のマージで閉じた issue を、PR の本文に閉じる書き方（Fixes #n など）がなければ開き直す（tazuna #71）。
+# Copilot は PR を作るときに issue と結び付ける（Development の欄）。結び付いた issue は、本文に Fixes がなくてもマージで閉じるので、
+# 一部だけを作った PR のマージで、続きの残る issue が閉じてしまう。本文に閉じる書き方があるときは、閉じたままにする。
+# 判断は scripts/report/reopen_issue.py。GitLab の MR には Development の欄の結び付けがないので、GitHub だけで使う。
+name: issue の開き直し
+
+on:
+  issues:
+    types: [closed]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+jobs:
+  reopen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 閉じたものを確かめ、要るなら開き直す
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          owner=${REPO%%/*}; name=${REPO#*/}
+          gh api graphql -f owner="$owner" -f name="$name" -F number="$ISSUE" -f query='
+            query($owner: String!, $name: String!, $number: Int!) {
+              repository(owner: $owner, name: $name) {
+                issue(number: $number) {
+                  timelineItems(itemTypes: [CLOSED_EVENT], last: 1) {
+                    nodes { ... on ClosedEvent { closer { __typename ... on PullRequest { number body merged } } } }
+                  }
+                }
+              }
+            }' > closed.json
+          python3 scripts/report/reopen_issue.py --issue "$ISSUE" --repo "$REPO" --event closed.json > decision.txt
+          what=$(head -1 decision.txt)
+          echo "- #$ISSUE: $what（$(sed -n 2p decision.txt)）" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$what" = "reopen" ]; then
+            gh api -X PATCH "repos/$REPO/issues/$ISSUE" -f state=open > /dev/null
+            tail -n +2 decision.txt > comment.md
+            gh api "repos/$REPO/issues/$ISSUE/comments" -F body=@comment.md > /dev/null
+          fi
